@@ -10,9 +10,9 @@
 ## 1. Premise & Original Cast
 
 ### Premise
-**Arthur Vane** (factory stamp `#SR-22`) is an industrial logarithmic-spiral manipulator robot (`SpiRob`: 22-link self-similar cable-driven tentacles, taper ratio $q = e^{-0.22 \cdot 30^\circ} \approx 0.891$) who bolted six of his own tentacles onto a brushed-aluminum torso, threw on a thrift-store **trench coat, tweed fedora, thick horn-rimmed spectacles, and a clip-on bow tie**, and rented a sunlit flat at 14 Alder Terrace.
+**Arthur Vane** (factory stamp `#SR-22`) is a dressed humanoid robot fitted with **six visibly mechanical SpiRob limbs** — tapered 22-link self-similar FreeCAD mechanisms (ratio $q = e^{-0.22 \cdot 30^\circ} \approx 0.891$, exposed pivot hubs, machined twin spools, and cable tendons) — styled in a **mid-century spy-comedy** aesthetic (trench coat, tweed fedora, oversized spectacles, clip-on bow tie) trying to pass as an ordinary resident at 14 Alder Terrace.
 
-Nobody suspects a thing — as long as Arthur finishes mundane household chores without shattering crockery, letting a bright orange tentacle curl 470° out of his sleeve, or losing his hat into the toaster.
+Nobody suspects a thing — as long as Arthur finishes mundane household chores without shattering crockery, letting a bright mechanical SpiRob limb curl 470° out of his sleeve, or knocking his hat into the toaster.
 
 ### Core Gameplay Twist: Intent-Driven RL Comedy
 Instead of manually puppeteering individual joints, **the player gives high-level human intent** (*walk there, reach for that mug, grip, lift, tuck in*) and **a trained RL policy drives the SpiRob cable tensions** (`set_tension(left, right)` per arm) in real time under 120 Hz Jolt physics.

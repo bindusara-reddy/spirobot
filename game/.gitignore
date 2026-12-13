@@ -1,2 +1,6 @@
 .godot/
 .venv/
+training/runs/
+*.zip
+
+__pycache__/

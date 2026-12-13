@@ -7,14 +7,12 @@
 
 ## 1. Architecture: Decoupled Hierarchical Policies
 
-Training a single end-to-end policy across a 6-arm, 132-link articulated body and full kitchen chores would be sample-inefficient on one machine. Instead, we decouple control into **two compact, reusable policies** that consume the player's high-level intent from `DESIGN.md`:
+Arthur is a dressed humanoid robot with **six visibly mechanical 22-link SpiRob limbs** (`arm_L`, `arm_R`, `leg_FL`, `leg_FR`, `leg_BL`, `leg_BR`). Training a single end-to-end policy across 132 articulated rigid links and full chores would be sample-inefficient on one machine, so we decouple control into two compact policies:
 
-| Policy | File | Scope | Priority | Unblocks |
+| Policy | File | Scope | Priority | Status |
 | --- | --- | --- | --- | --- |
-| **Policy A (Manipulator Arm)** | `game/policies/spirob_arm.onnx` | Single `SpiRobArm` + 2-DOF shoulder mount (shared by `arm_L` and `arm_R` via X-mirroring) | **P0 (Build first)** | T6, T7, **T8 Kitchen** |
-| **Policy B (Tentacle Locomotion)** | `game/policies/spirob_crawl.onnx` | 4 lower-body `SpiRobArm`s tracking torso walk intent `(vx, vz, yaw_rate)` while keeping disguise upright | **P1 (After Kitchen MVP)** | Full-body physics walk |
-
-> **Integration shortcut for T5 / T8:** While Policy B is pending, T5's torso moves via a spring-damped upright character controller + procedural leg curl wobble, while **Policy A** drives the hero reach/wrap/lift/pour manipulation in the Kitchen level.
+| **Policy A (Manipulator Arm)** | `game/ai/policy_a.onnx` + `game/ai/policy_a_weights.json` | Single 22-link mechanical `SpiRobArm` + 2-DOF shoulder mount (shared by `arm_L` and `arm_R` via X-mirroring; `66` root-local obs → `4` continuous actions at 30 Hz) | **P0 (Primary)** | Trained via SB3 PPO + `godot-rl` on Godot 4.7.2 Jolt 3D |
+| **Policy B (Multi-Limb Locomotion)** | `game/ai/spirob_crawl.onnx` | 4 lower mechanical `SpiRobArm`s tracking torso walk intent `(vx, vz, yaw_rate)` while keeping disguise upright | **P1 (Optional)** | Future |
 
 ---
 
