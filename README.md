@@ -1,10 +1,20 @@
-# Spirobot • Spiro Reach
+# Spirobot • Coil & Collar
+
+Help Arthur Vane make coffee without revealing he is a six-limbed robot. The first playable kitchen uses manual controls while the learned controller is in development.
+
+**[Play Morning Coffee](game/README.md)** · [Design](game/docs/DESIGN.md) · [Training specification](game/docs/RL.md)
+
+On macOS with Godot 4.7, open **Play Coil and Collar.command**. On other desktops import game/project.godot and press F5.
+
+![Morning Coffee](morning.png)
+
+## Earlier prototype • Spiro Reach
 
 Drive a 22-link spiral gripper through three timed stages. Line up the white tip with the ring and catch all 12 targets.
 
 ![Spiro Reach in Godot](reach.png)
 
-## Play
+### Play Spiro Reach
 
 On macOS with Godot installed in Applications, double-click **Play Spiro Reach.command**. On any desktop, import [reach/project.godot](reach/project.godot) in Godot 4.7 and press F5. Tested with Godot 4.7.2.
 
@@ -39,5 +49,5 @@ The bake copies the meshes and records frames 15–120 in reach/motion.json. The
 
 ## Other experiments
 
-- Open [Spirobot Lab](game/README.md) to test a separate rigid-body arm with two tension inputs. Run its checks with `godot --headless --path game --fixed-fps 120 --quit-after 1210 -- --test`.
+- Open [the lab scene](game/main.tscn) to test a separate rigid-body arm with two tension inputs. Run its checks with `godot --headless --path game --fixed-fps 120 --quit-after 1810 main.tscn -- --test`.
 - [Ball grasp](spirobs_grab.blend) shows a curl, lift and release. The source includes grasp_sim.py (NumPy), grasp.json and spirobs_grasp.py.
