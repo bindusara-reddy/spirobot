@@ -31,6 +31,18 @@ Play as **Arthur Vane**, a dressed-up robot with six visibly mechanical SpiRob l
 
 ---
 
+## 3-String SpiRob CAD & Animation
+
+Parametric FreeCAD source ([`cad/spirobs_build.FCMacro`](cad/spirobs_build.FCMacro), [`cad/SpiRobs.FCStd`](cad/SpiRobs.FCStd)) builds the **3-string (3-cable, 120°) 3D conical SpiRob** — 22 scalloped axisymmetric conical links, a central circular elastic spine, 3 taper-aligned cable channels at `0°/120°/240°`, and a 3-bay cylindrical base housing 3 spoked spools — exporting directly into [`game/robot/cad/`](game/robot/cad/) and animated in Blender ([`cad/spirobs_animate.py`](cad/spirobs_animate.py), [`cad/spirobs_anim.blend`](cad/spirobs_anim.blend)).
+
+| 3-String (120°) 3D Conical CAD (FreeCAD) | 3D Tendon Curl & 360° Sweep (Blender) |
+| :---: | :---: |
+| ![3-String SpiRob CAD](media/spirobs_3string_cad.png) | ![3-String SpiRob 3D Animation](media/spirobs_3string.gif) |
+
+Full-resolution 720p render: [`media/spirobs_curl.mp4`](media/spirobs_curl.mp4)
+
+---
+
 ## Repo Layout
 
 ```
@@ -45,7 +57,7 @@ spirobot/
 │   ├── story/                     # Chapters 2–5, title menu, shaders & procedural foley
 │   └── training/                  # SB3 PPO trainer, ONNX exporter & baseline evaluator
 ├── cad/                           # Parametric FreeCAD macro, .FCStd, & Blender animation scenes
-└── media/                         # Cover art, gameplay shot, & Blender curl/grab clips
+└── media/                         # Cover art, gameplay shot, 3-string CAD still/GIF & MP4 renders
 ```
 
 ---
@@ -77,7 +89,3 @@ for lv in 2 3 4 5; do
   $GODOT --headless --path game res://kitchen/morning.tscn -- --level=$lv --check-story
 done
 ```
-
-## CAD & Blender Animations
-
-Parametric FreeCAD source (`cad/spirobs_build.FCMacro`, `cad/SpiRobs.FCStd`) builds the **3-string (3-cable, 120°) 3D conical SpiRob** — 22 scalloped axisymmetric conical links, central circular elastic spine, 3 taper-aligned cable channels at `0°/120°/240°`, and a 3-bay cylindrical base housing 3 spoked spools — exporting directly into `game/robot/cad/`. Rendered 3D curl/sweep and grasp clips are in `media/spirobs_curl.mp4` and `media/spirobs_grab.mp4`.
