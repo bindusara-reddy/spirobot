@@ -21,6 +21,8 @@ func _ready():
 		body.mass = maxf(0.1,w)
 		body.gravity_scale = 0
 		body.can_sleep = false
+		body.contact_monitor = true
+		body.max_contacts_reported = 8
 		body.angular_damp = 3
 		body.position.y = y+pitch/2
 		add_child(body)
@@ -58,3 +60,14 @@ func _physics_process(_dt):
 		var error = (tension.x-tension.y)*LIMIT-angle
 		joints[i].set_param(HingeJoint3D.PARAM_MOTOR_TARGET_VELOCITY,clampf(-error*4,-1,1))
 		parent_basis = basis_i
+
+func get_state() -> Dictionary:
+	var angles := PackedFloat32Array()
+	var contacts: Array[bool] = []
+	var prev := global_basis
+	for link in links:
+		angles.append((prev.inverse()*link.global_basis).get_euler().z)
+		prev = link.global_basis
+		contacts.append(link.get_contact_count() > 0)
+	var tip = links[-1].to_global(Vector3.UP * 0.31 * pow(Q,21))
+	return {"angles":angles, "contacts":contacts, "tip":tip}
