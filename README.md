@@ -35,11 +35,9 @@ Play as **Arthur Vane**, a dressed-up robot with six visibly mechanical SpiRob l
 
 Parametric FreeCAD source ([`cad/spirobs_build.FCMacro`](cad/spirobs_build.FCMacro), [`cad/SpiRobs.FCStd`](cad/SpiRobs.FCStd)) builds the **3-string (3-cable, 120°) 3D conical SpiRob** — 22 scalloped axisymmetric conical links, a central circular elastic spine, 3 taper-aligned cable channels at `0°/120°/240°`, and a 3-bay cylindrical base housing 3 spoked spools — exporting directly into [`game/robot/cad/`](game/robot/cad/).
 
-The Blender Bullet rigid-body physics simulation ([`cad/spirobs_animate.py`](cad/spirobs_animate.py), [`cad/spirobs_anim.blend`](cad/spirobs_anim.blend)) mounts the 3-string SpiRob **upside down on an overhead 2D XY moving gantry**: it glides to the pickup pedestal, wraps its tapered spiral around the ball, transports it across both X and Y rails, and releases it to physically bounce off the table platform into the ceramic cup.
+The Blender Bullet rigid-body physics simulation ([`cad/spirobs_animate.py`](cad/spirobs_animate.py), [`cad/spirobs_anim.blend`](cad/spirobs_anim.blend)) mounts the 3-string SpiRob **upside down on an open-front 2D XY overhead gantry**: it glides to the pickup dock, wraps its tapered spiral around the ball, transports it across both X and Y rails, and releases it to physically bounce off the optical workbench (`e_eff ≈ 0.84`, 600 Hz Bullet substeps) into the ceramic cup.
 
-| 3-String (120°) 3D Conical CAD (FreeCAD) | Upside-Down 2D Gantry — Table-Bounce into Cup (Blender Physics) |
-| :---: | :---: |
-| ![3-String SpiRob CAD](media/spirobs_3string_cad.png) | ![3-String SpiRob Bounce-Into-Cup Physics Animation](media/spirobs_3string.gif) |
+![3-String SpiRob Bounce-Into-Cup Physics Animation](media/spirobs_3string.gif)
 
 Full-resolution 720p render: [`media/spirobs_curl.mp4`](media/spirobs_curl.mp4)
 
@@ -59,7 +57,7 @@ spirobot/
 │   ├── story/                     # Chapters 2–5, title menu, shaders & procedural foley
 │   └── training/                  # SB3 PPO trainer, ONNX exporter & baseline evaluator
 ├── cad/                           # Parametric FreeCAD macro, .FCStd, & Blender animation scenes
-└── media/                         # Cover art, gameplay shot, 3-string CAD still/GIF & MP4 renders
+└── media/                         # Cover art, gameplay shot, & 3-string Blender physics animation
 ```
 
 ---

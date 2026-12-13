@@ -1,7 +1,9 @@
 # SpiRobs 3-String Upside-Down 2D-Gantry Bounce-Into-Cup Physics Animation
 # Run inside Blender:
 #   blender -b --python cad/spirobs_animate.py
-# To also render full 720p MP4:
+# Preview 6 key frames:
+#   blender -b --python cad/spirobs_animate.py -- --previews
+# Render full 720p MP4:
 #   blender -b --python cad/spirobs_animate.py -- --render
 import bpy, bmesh, os, sys, json, math
 from mathutils import Matrix, Vector, Quaternion
@@ -10,7 +12,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..")) if "__file
 CAD_DIR = os.path.join(ROOT, "cad")
 DIR = os.path.join(ROOT, "game", "robot", "cad")
 MEDIA_DIR = os.path.join(ROOT, "media")
-S = 0.01                      # mm -> scene units (1 BU = 100 mm)
+S = 0.01                      # mm -> scene units
 FPS, END = 30, 240
 
 rig = json.load(open(os.path.join(DIR, "rig.json")))
@@ -36,6 +38,14 @@ scn.frame_start, scn.frame_end = 1, END
 if scn.rigidbody_world:
     bpy.ops.rigidbody.world_remove()
 
+# ---------- color management (AgX cinematic tone mapping) ----------
+try:
+    scn.view_settings.view_transform = "AgX"
+    scn.view_settings.look = "AgX - Medium High Contrast"
+    scn.view_settings.exposure = -0.20
+except Exception:
+    pass
+
 # ---------- helpers ----------
 def mat(name, rgb, metal=0.0, rough=0.4, coat=0.0):
     m = bpy.data.materials.new(name)
@@ -45,6 +55,31 @@ def mat(name, rgb, metal=0.0, rough=0.4, coat=0.0):
     bsdf.inputs["Roughness"].default_value = rough
     if coat > 0.0 and "Coat Weight" in bsdf.inputs:
         bsdf.inputs["Coat Weight"].default_value = coat
+    return m
+
+def make_optical_bench_mat():
+    """Dark anodized precision optical bench surface with subtle engraved grid lines."""
+    m = bpy.data.materials.new("OpticalBenchTop")
+    nt = m.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+    brick = nt.nodes.new("ShaderNodeTexBrick")
+    brick.offset = 0.0
+    brick.inputs["Scale"].default_value = 3.2
+    brick.inputs["Mortar Size"].default_value = 0.012
+    brick.inputs["Mortar Smooth"].default_value = 0.25
+    brick.inputs["Brick Width"].default_value = 0.5
+    brick.inputs["Row Height"].default_value = 0.5
+    brick.inputs["Color1"].default_value = (0.095, 0.105, 0.125, 1.0)
+    brick.inputs["Color2"].default_value = (0.100, 0.110, 0.130, 1.0)
+    brick.inputs["Mortar"].default_value = (0.17, 0.19, 0.22, 1.0)
+    nt.links.new(tex_coord.outputs["Object"], brick.inputs["Vector"])
+    nt.links.new(brick.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Metallic"].default_value = 0.35
+    bsdf.inputs["Roughness"].default_value = 0.30
+    if "Coat Weight" in bsdf.inputs:
+        bsdf.inputs["Coat Weight"].default_value = 0.25
+        bsdf.inputs["Coat Roughness"].default_value = 0.22
     return m
 
 def imp(name, smooth_angle_deg=32):
@@ -65,19 +100,28 @@ def imp(name, smooth_angle_deg=32):
             poly.use_smooth = False
     return o
 
-def make_box(name, size, loc, material, parent=None):
+def make_box(name, size, loc, material, bevel=0.012, parent=None, rot=(0, 0, 0)):
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.0, 0.0))
     o = bpy.context.object
     o.name = name
     o.scale = size
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    if bevel > 0.0:
+        bv = o.modifiers.new("Bevel", "BEVEL")
+        bv.width = bevel
+        bv.segments = 2
+        for poly in o.data.polygons:
+            poly.use_smooth = True
+        es = o.modifiers.new("EdgeSplit", "EDGE_SPLIT")
+        es.split_angle = math.radians(38)
     o.data.materials.append(material)
     if parent:
         o.parent = parent
     o.location = loc
+    o.rotation_euler = rot
     return o
 
-def make_cyl(name, r, h, loc, rot=(0, 0, 0), material=None, segs=32, parent=None):
+def make_cyl(name, r, h, loc, rot=(0, 0, 0), material=None, segs=36, parent=None):
     bpy.ops.mesh.primitive_cylinder_add(vertices=segs, radius=r, depth=h, location=(0.0, 0.0, 0.0), rotation=rot)
     o = bpy.context.object
     o.name = name
@@ -127,113 +171,118 @@ def smootherstep(x):
     x = max(0.0, min(1.0, x))
     return x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
 
-# ---------- materials ----------
-mat_table = mat("TableTop", (0.78, 0.74, 0.67), metal=0.0, rough=0.38)
-mat_table_trim = mat("TableTrim", (0.13, 0.15, 0.18), metal=0.65, rough=0.32)
-mat_floor = mat("StudioFloor", (0.18, 0.20, 0.24), metal=0.0, rough=0.68)
-mat_frame = mat("GantryFrame", (0.17, 0.19, 0.23), metal=0.72, rough=0.30)
-mat_rail = mat("SteelRail", (0.88, 0.90, 0.93), metal=0.95, rough=0.12)
-mat_carriage = mat("CarriageBlue", (0.12, 0.42, 0.78), metal=0.50, rough=0.25)
-mat_accent = mat("BrassAccent", (0.86, 0.66, 0.22), metal=0.85, rough=0.22)
-mat_cup = mat("CeramicCup", (0.10, 0.46, 0.58), metal=0.0, rough=0.16, coat=0.7)
-mat_ball = mat("BouncyBall", (0.95, 0.16, 0.07), metal=0.0, rough=0.14, coat=0.8)
-mat_ball_stripe = mat("BallStripe", (0.98, 0.90, 0.74), metal=0.0, rough=0.20, coat=0.5)
-mat_housing = mat("Housing", (0.07, 0.075, 0.09), metal=0.25, rough=0.45)
-mat_alu = mat("Aluminium", (0.86, 0.87, 0.90), metal=0.85, rough=0.22)
-mat_cable = mat("Tendon", (0.11, 0.13, 0.17), metal=0.82, rough=0.25)
-mat_bounce_ring = mat("BounceMark", (0.16, 0.52, 0.66), metal=0.15, rough=0.40)
+# ---------- studio materials ----------
+mat_bench = make_optical_bench_mat()
+mat_bench_trim = mat("BenchAluminum", (0.76, 0.78, 0.82), metal=0.88, rough=0.26)
+mat_cyc = mat("StudioBackdrop", (0.045, 0.052, 0.068), metal=0.0, rough=0.78)
+mat_extrusion = mat("AluminumExtrusion", (0.78, 0.80, 0.84), metal=0.88, rough=0.25)
+mat_dark_metal = mat("AnodizedDark", (0.09, 0.10, 0.12), metal=0.78, rough=0.32)
+mat_rail = mat("ChromeRail", (0.93, 0.94, 0.96), metal=0.98, rough=0.09)
+mat_carriage = mat("CarriageCobalt", (0.09, 0.34, 0.68), metal=0.62, rough=0.24)
+mat_brass = mat("MachinedBrass", (0.86, 0.66, 0.24), metal=0.90, rough=0.22)
+mat_cup_out = mat("CupExterior", (0.07, 0.28, 0.38), metal=0.0, rough=0.22, coat=0.65)
+mat_cup_in = mat("CupInteriorCream", (0.92, 0.89, 0.82), metal=0.0, rough=0.14, coat=0.85)
+mat_ball = mat("BallCoral", (0.95, 0.18, 0.08), metal=0.0, rough=0.14, coat=0.85)
+mat_ball_stripe = mat("BallIvory", (0.97, 0.95, 0.90), metal=0.0, rough=0.18, coat=0.65)
+mat_housing = mat("Housing", (0.08, 0.09, 0.11), metal=0.35, rough=0.38)
+mat_alu = mat("Aluminium", (0.88, 0.89, 0.92), metal=0.88, rough=0.20)
+mat_cable = mat("Tendon", (0.12, 0.14, 0.18), metal=0.85, rough=0.22)
+
+# ---------- seamless curved studio cyclorama backdrop ----------
+def build_cyclorama():
+    mesh = bpy.data.meshes.new("Cyclorama_Mesh")
+    obj = bpy.data.objects.new("StudioCyclorama", mesh)
+    scn.collection.objects.link(obj)
+    bm = bmesh.new()
+    # Curved profile in YZ extruded along X ∈ [-18, +18]
+    pts_yz = []
+    pts_yz.append((-12.0, -1.6))
+    pts_yz.append((3.2, -1.6))
+    # Smooth quarter-circle sweep from y=3.2, z=-1.6 up to y=7.4, z=2.6
+    r = 4.2
+    for i in range(1, 21):
+        a = -math.pi * 0.5 + (math.pi * 0.5) * (i / 20.0)
+        pts_yz.append((3.2 + r * math.cos(a), -1.6 + r + r * math.sin(a)))
+    pts_yz.append((7.4, 12.0))
+    left_v = [bm.verts.new((-18.0, y, z)) for y, z in pts_yz]
+    right_v = [bm.verts.new((18.0, y, z)) for y, z in pts_yz]
+    for i in range(len(pts_yz) - 1):
+        bm.faces.new((left_v[i], right_v[i], right_v[i + 1], left_v[i + 1]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh)
+    bm.free()
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+    obj.data.materials.append(mat_cyc)
+    return obj
+
+build_cyclorama()
 
 # ---------- scene geometry constants ----------
-TABLE_X = 3.25
-TABLE_Y = 1.65
-TABLE_THICK = 0.18
-# Gantry frame sits high at Z = 2.74 so:
-# - Overhead X-beams & sliding 2D XY carriage are completely above the cup (Z=0.68) & bounce arc (Z=1.35)
-# - Hanging upside-down SpiRob base sits at Z = 2.54..2.20, pivot0 at Z = 2.20, straight tip hovers at Z = 0.10!
-GANTRY_Z = 2.74
-GX_HALF = 2.95
-GY_HALF = 1.44
+TABLE_X = 2.95
+TABLE_Y = 1.45
+TABLE_THICK = 0.16
 BASE_BOT_Z = rig["base_bot_z"] * S  # -0.34
 
-BALL_R = 0.20
-PICK_XY = Vector((-1.68, -0.45))
-CUP_XY = Vector((1.72, 0.44))
-CUP_H = 0.66
-CUP_R_BOT_IN = 0.35
-CUP_R_TOP_IN = 0.44
-CUP_WALL = 0.052
-CUP_FLOOR = 0.06
+# Open-front rear-portal 2D XY gantry (ZERO front beams blocking the camera!)
+REAR_Y = 1.18                 # rear X-rail mounted cleanly at the back of the bench
+GANTRY_Z = 2.52               # overhead X-rail height
+GX_HALF = 2.65
+BALL_R = 0.175
+PICK_XY = Vector((-1.55, -0.35))
+CUP_XY = Vector((1.58, 0.32))
+CUP_H = 0.58
+CUP_R_BOT_IN = 0.34
+CUP_R_TOP_IN = 0.43
+CUP_WALL = 0.048
+CUP_FLOOR = 0.055
 
-# ---------- studio floor & table platform ----------
-bpy.ops.mesh.primitive_plane_add(size=45.0, location=(0.0, 0.0, -2.0))
-floor = bpy.context.object
-floor.name = "StudioFloor"
-floor.data.materials.append(mat_floor)
-
+# ---------- precision optical lab workbench platform ----------
 table = make_box("TablePlatform", (TABLE_X * 2.0, TABLE_Y * 2.0, TABLE_THICK),
-                 (0.0, 0.0, -TABLE_THICK * 0.5), mat_table)
-make_box("TableApron", (TABLE_X * 2.04, TABLE_Y * 2.04, TABLE_THICK * 0.72),
-         (0.0, 0.0, -TABLE_THICK * 0.62), mat_table_trim)
+                 (0.0, 0.0, -TABLE_THICK * 0.5), mat_bench, bevel=0.015)
+# Brushed aluminum perimeter bezel around bench top + sturdy legs
+make_box("TableBezel", (TABLE_X * 2.04, TABLE_Y * 2.04, TABLE_THICK * 0.68),
+         (0.0, 0.0, -TABLE_THICK * 0.56), mat_bench_trim, bevel=0.010)
 for sx in (-1, 1):
     for sy in (-1, 1):
-        make_box(f"TableLeg_{sx}_{sy}", (0.14, 0.14, 1.85),
-                 (sx * (TABLE_X - 0.25), sy * (TABLE_Y - 0.22), -TABLE_THICK - 0.925), mat_table_trim)
+        make_cyl(f"BenchLeg_{sx}_{sy}", 0.075, 1.45,
+                 (sx * (TABLE_X - 0.28), sy * (TABLE_Y - 0.24), -TABLE_THICK - 0.725),
+                 material=mat_dark_metal)
 
-# Brass pickup ring + pedestal placeholder (exact height matched to 3-string grasp pocket below)
-pick_pedestal = make_cyl("PickupPedestal", 0.13, 0.50, (PICK_XY.x, PICK_XY.y, 0.25), material=mat_frame)
-pick_ped_base = make_cyl("PickupPedestalFoot", 0.22, 0.04, (PICK_XY.x, PICK_XY.y, 0.02), material=mat_accent)
-bpy.ops.mesh.primitive_torus_add(
-    major_radius=0.17, minor_radius=0.022, major_segments=48, minor_segments=16,
-    location=(PICK_XY.x, PICK_XY.y, 0.50)
-)
-pick_ring = bpy.context.object
-pick_ring.name = "PickupRing"
-for poly in pick_ring.data.polygons:
-    poly.use_smooth = True
-pick_ring.data.materials.append(mat_accent)
-
-# ---------- hollow ceramic cup (real hollow interior for Bullet MESH collision) ----------
-def build_hollow_cup(name, xy, r_bot_in, r_top_in, h, wall, floor_t, material):
-    mesh = bpy.data.meshes.new(name + "_Mesh")
-    obj = bpy.data.objects.new(name, mesh)
+# ---------- sleek low chamfered aluminum pickup dock (height matched to arm reach below) ----------
+def build_pickup_dock(xy, h):
+    mesh = bpy.data.meshes.new("PickupDock_Mesh")
+    obj = bpy.data.objects.new("PickupDock", mesh)
     scn.collection.objects.link(obj)
     obj.location = (xy.x, xy.y, 0.0)
     bm = bmesh.new()
     segs = 48
-    r_bot_out = r_bot_in + wall
-    r_top_out = r_top_in + wall
     profile = [
         (0.0, 0.0),
-        (r_bot_out - 0.02, 0.0),
-        (r_bot_out, 0.025),
-        (r_top_out, h - 0.02),
-        (r_top_out - 0.012, h),
-        (r_top_in + 0.012, h),
-        (r_top_in, h - 0.02),
-        (r_bot_in, floor_t + 0.02),
-        (r_bot_in - 0.02, floor_t),
-        (0.0, floor_t),
+        (0.24, 0.0),
+        (0.24, 0.025),
+        (0.20, 0.045),
+        (0.165, h - 0.03),
+        (0.185, h),
+        (0.145, h),
+        (0.115, h - 0.045),
+        (0.0, h - 0.055),
     ]
     rings = []
     for r, z in profile:
         if r < 1e-5:
             rings.append([bm.verts.new((0.0, 0.0, z))])
         else:
-            ring = []
+            rings.append([bm.verts.new((r * math.cos(2 * math.pi * s / segs),
+                                        r * math.sin(2 * math.pi * s / segs), z)) for s in range(segs)])
+    for i in range(len(rings) - 1):
+        r0, r1 = rings[i], rings[i + 1]
+        if len(r0) == 1:
             for s in range(segs):
-                a = 2.0 * math.pi * s / segs
-                ring.append(bm.verts.new((r * math.cos(a), r * math.sin(a), z)))
-            rings.append(ring)
-    for idx in range(len(rings) - 1):
-        r0, r1 = rings[idx], rings[idx + 1]
-        if len(r0) == 1 and len(r1) > 1:
-            c = r0[0]
+                bm.faces.new((r0[0], r1[(s + 1) % segs], r1[s]))
+        elif len(r1) == 1:
             for s in range(segs):
-                bm.faces.new((c, r1[(s + 1) % segs], r1[s]))
-        elif len(r0) > 1 and len(r1) == 1:
-            c = r1[0]
-            for s in range(segs):
-                bm.faces.new((r0[s], r0[(s + 1) % segs], c))
+                bm.faces.new((r0[s], r0[(s + 1) % segs], r1[0]))
         else:
             for s in range(segs):
                 sn = (s + 1) % segs
@@ -244,19 +293,89 @@ def build_hollow_cup(name, xy, r_bot_in, r_top_in, h, wall, floor_t, material):
     for poly in mesh.polygons:
         poly.use_smooth = True
     es = obj.modifiers.new("EdgeSplit", "EDGE_SPLIT")
-    es.split_angle = math.radians(40)
-    obj.data.materials.append(material)
+    es.split_angle = math.radians(38)
+    obj.data.materials.append(mat_extrusion)
+    # Brass accent lip ring at top of dock
+    bpy.ops.mesh.primitive_torus_add(
+        major_radius=0.165, minor_radius=0.016, major_segments=48, minor_segments=16,
+        location=(0.0, 0.0, h)
+    )
+    lip = bpy.context.object
+    lip.name = "DockBrassLip"
+    for poly in lip.data.polygons:
+        poly.use_smooth = True
+    lip.data.materials.append(mat_brass)
+    lip.parent = obj
+    return obj
 
-    # Ceramic handle on +X side
+# ---------- dual-tone hollow ceramic cup (deep teal outside, warm cream glazed interior!) ----------
+def build_hollow_cup(name, xy, r_bot_in, r_top_in, h, wall, floor_t):
+    mesh = bpy.data.meshes.new(name + "_Mesh")
+    obj = bpy.data.objects.new(name, mesh)
+    scn.collection.objects.link(obj)
+    obj.location = (xy.x, xy.y, 0.0)
+    bm = bmesh.new()
+    segs = 56
+    r_bot_out = r_bot_in + wall
+    r_top_out = r_top_in + wall
+    # profile tuples: (r, z, is_interior)
+    profile = [
+        (0.0, 0.0, 0),
+        (r_bot_out - 0.025, 0.0, 0),
+        (r_bot_out, 0.03, 0),
+        (r_top_out, h - 0.022, 0),
+        (r_top_out - 0.014, h, 1),
+        (r_top_in + 0.014, h, 1),
+        (r_top_in, h - 0.022, 1),
+        (r_bot_in, floor_t + 0.025, 1),
+        (r_bot_in - 0.025, floor_t, 1),
+        (0.0, floor_t, 1),
+    ]
+    rings = []
+    for r, z, mat_idx in profile:
+        if r < 1e-5:
+            rings.append(([bm.verts.new((0.0, 0.0, z))], mat_idx))
+        else:
+            ring = [bm.verts.new((r * math.cos(2 * math.pi * s / segs),
+                                  r * math.sin(2 * math.pi * s / segs), z)) for s in range(segs)]
+            rings.append((ring, mat_idx))
+    for idx in range(len(rings) - 1):
+        r0, m0 = rings[idx]
+        r1, m1 = rings[idx + 1]
+        face_mat = 1 if (m0 == 1 and m1 == 1) else 0
+        if len(r0) == 1:
+            for s in range(segs):
+                f = bm.faces.new((r0[0], r1[(s + 1) % segs], r1[s]))
+                f.material_index = face_mat
+        elif len(r1) == 1:
+            for s in range(segs):
+                f = bm.faces.new((r0[s], r0[(s + 1) % segs], r1[0]))
+                f.material_index = face_mat
+        else:
+            for s in range(segs):
+                sn = (s + 1) % segs
+                f = bm.faces.new((r0[s], r0[sn], r1[sn], r1[s]))
+                f.material_index = face_mat
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh)
+    bm.free()
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+    es = obj.modifiers.new("EdgeSplit", "EDGE_SPLIT")
+    es.split_angle = math.radians(42)
+    obj.data.materials.append(mat_cup_out)
+    obj.data.materials.append(mat_cup_in)
+
+    # Clean ceramic handle on +X side
     cd = bpy.data.curves.new("CupHandleCurve", "CURVE")
     cd.dimensions = "3D"
-    cd.bevel_depth = 0.034
-    cd.bevel_resolution = 6
+    cd.bevel_depth = 0.032
+    cd.bevel_resolution = 8
     spl = cd.splines.new("BEZIER")
     h_pts = [
         (r_top_out - 0.03, 0.0, h * 0.78),
-        (r_top_out + 0.21, 0.0, h * 0.72),
-        (r_top_out + 0.20, 0.0, h * 0.28),
+        (r_top_out + 0.19, 0.0, h * 0.72),
+        (r_top_out + 0.18, 0.0, h * 0.28),
         (r_bot_out - 0.02, 0.0, h * 0.20),
     ]
     spl.bezier_points.add(len(h_pts) - 1)
@@ -267,14 +386,14 @@ def build_hollow_cup(name, xy, r_bot_in, r_top_in, h, wall, floor_t, material):
         bp.handle_right_type = "AUTO"
     ho = bpy.data.objects.new("CupHandle", cd)
     scn.collection.objects.link(ho)
-    ho.data.materials.append(material)
+    ho.data.materials.append(mat_cup_out)
     ho.parent = obj
     return obj
 
-cup = build_hollow_cup("Cup", CUP_XY, CUP_R_BOT_IN, CUP_R_TOP_IN, CUP_H, CUP_WALL, CUP_FLOOR, mat_cup)
+cup = build_hollow_cup("Cup", CUP_XY, CUP_R_BOT_IN, CUP_R_TOP_IN, CUP_H, CUP_WALL, CUP_FLOOR)
 
-# ---------- bouncy ball ----------
-bpy.ops.mesh.primitive_uv_sphere_add(segments=36, ring_count=20, radius=BALL_R,
+# ---------- bouncy ball (glossy coral-red with crisp ivory equatorial band to reveal spin!) ----------
+bpy.ops.mesh.primitive_uv_sphere_add(segments=40, ring_count=24, radius=BALL_R,
                                      location=(PICK_XY.x, PICK_XY.y, BALL_R))
 ball = bpy.context.object
 ball.name = "BouncyBall"
@@ -282,62 +401,77 @@ ball.data.materials.append(mat_ball)
 ball.data.materials.append(mat_ball_stripe)
 for poly in ball.data.polygons:
     poly.use_smooth = True
-    if abs(poly.center.z) < BALL_R * 0.18:
+    if abs(poly.center.z) < BALL_R * 0.19:
         poly.material_index = 1
 
-# ---------- overhead 2D XY moving gantry platform (clean local-space hierarchy!) ----------
-# 4 corner columns rising from table corners
+# ---------- OPEN-FRONT 2D XY Cantilever-Portal Overhead Gantry (zero front bar blocking camera!) ----------
+# 2 sturdy extruded aluminum vertical columns at rear left & right + diagonal support gussets
 for sx in (-1, 1):
-    for sy in (-1, 1):
-        make_box(f"GantryPost_{sx}_{sy}", (0.11, 0.11, GANTRY_Z + 0.08),
-                 (sx * GX_HALF, sy * GY_HALF, (GANTRY_Z + 0.08) * 0.5), mat_frame)
-        make_box(f"PostFoot_{sx}_{sy}", (0.20, 0.20, 0.04),
-                 (sx * GX_HALF, sy * GY_HALF, 0.02), mat_accent)
+    make_box(f"RearCol_{sx}", (0.14, 0.16, GANTRY_Z + 0.12),
+             (sx * GX_HALF, REAR_Y, (GANTRY_Z + 0.12) * 0.5), mat_extrusion, bevel=0.015)
+    # Base mounting flange bolted to optical bench
+    make_box(f"ColFoot_{sx}", (0.28, 0.34, 0.045),
+             (sx * GX_HALF, REAR_Y - 0.04, 0.0225), mat_dark_metal, bevel=0.008)
+    # Angled aluminum rear-to-front support brace at base of column
+    make_box(f"ColBrace_{sx}", (0.07, 0.52, 0.08),
+             (sx * GX_HALF, REAR_Y - 0.24, 0.22), mat_dark_metal, bevel=0.008, rot=(math.radians(-40), 0, 0))
+    # Top corner gusset plate
+    make_box(f"TopBracket_{sx}", (0.20, 0.19, 0.22),
+             (sx * (GX_HALF - 0.08), REAR_Y, GANTRY_Z + 0.02), mat_dark_metal, bevel=0.010)
 
-# Fixed outer X-axis rails & linear guide rods
-for sy in (-1, 1):
-    make_box(f"XBeam_{sy}", (GX_HALF * 2.0 + 0.16, 0.10, 0.11),
-             (0.0, sy * GY_HALF, GANTRY_Z + 0.05), mat_frame)
-    make_cyl(f"XGuideRod_{sy}", 0.026, GX_HALF * 2.0,
-             (0.0, sy * (GY_HALF - 0.075), GANTRY_Z - 0.02),
-             rot=(0.0, math.pi * 0.5, 0.0), material=mat_rail)
-for sx in (-1, 1):
-    make_box(f"EndTie_{sx}", (0.10, GY_HALF * 2.0 + 0.12, 0.10),
-             (sx * GX_HALF, 0.0, GANTRY_Z + 0.08), mat_frame)
+# Fixed horizontal X-axis gantry extrusion beam + twin polished chrome X-guide rods along rear (Y = REAR_Y)
+make_box("XMainBeam", (GX_HALF * 2.0 + 0.20, 0.14, 0.16),
+         (0.0, REAR_Y, GANTRY_Z + 0.06), mat_extrusion, bevel=0.014)
+for dz in (-0.04, 0.06):
+    make_cyl(f"XLinearRod_{dz:+.2f}", 0.024, GX_HALF * 2.0 - 0.12,
+             (0.0, REAR_Y - 0.09, GANTRY_Z + dz), rot=(0.0, math.pi * 0.5, 0.0), material=mat_rail)
+# NEMA-17 X-axis stepper motor & pulley mounted on right end of X-rail
+make_box("XStepperMotor", (0.20, 0.18, 0.18), (GX_HALF + 0.17, REAR_Y - 0.02, GANTRY_Z + 0.06), mat_dark_metal, bevel=0.012)
+make_cyl("XStepperCap", 0.065, 0.05, (GX_HALF + 0.28, REAR_Y - 0.02, GANTRY_Z + 0.06),
+         rot=(0.0, math.pi * 0.5, 0.0), material=mat_brass)
 
-# Moving X-axis Bridge (slides smoothly along X!)
-x_bridge = bpy.data.objects.new("GantryXBridge", None)
+# Moving X-axis Carriage + Cantilevered Y-axis Twin-Rod Arm (slides LEFT/RIGHT along X!)
+Y_ARM_MIN = -0.82
+Y_ARM_MAX = REAR_Y + 0.06
+Y_ARM_LEN = Y_ARM_MAX - Y_ARM_MIN
+Y_ARM_MID = 0.5 * (Y_ARM_MIN + Y_ARM_MAX)
+
+x_bridge = bpy.data.objects.new("GantryXCarriage", None)
 scn.collection.objects.link(x_bridge)
-x_bridge.location = (0.0, 0.0, GANTRY_Z - 0.02)
-for sy in (-1, 1):
-    make_box(f"XSliderBlock_{sy}", (0.30, 0.18, 0.16),
-             (0.0, sy * (GY_HALF - 0.06), 0.0), mat_carriage, parent=x_bridge)
-    # Brass bearing collars on X guide rods
-    make_cyl(f"XBearing_{sy}", 0.044, 0.34,
-             (0.0, sy * (GY_HALF - 0.075), 0.0),
-             rot=(0.0, math.pi * 0.5, 0.0), material=mat_accent, parent=x_bridge)
-# Twin polished Y-axis guide rods + bridge spine spanning Y
-for dx in (-0.095, 0.095):
-    make_cyl(f"YGuideRod_{dx:+.2f}", 0.024, GY_HALF * 2.0 - 0.18,
-             (dx, 0.0, -0.025), rot=(math.pi * 0.5, 0.0, 0.0), material=mat_rail, parent=x_bridge)
-make_box("YBridgeSpine", (0.16, GY_HALF * 2.0 - 0.14, 0.055),
-         (0.0, 0.0, 0.065), mat_frame, parent=x_bridge)
+x_bridge.location = (0.0, 0.0, GANTRY_Z)
 
-# Moving Y-axis Carriage / Trolley (slides along Y on the X-bridge -> visible 2D XY platform!)
-xy_carriage = bpy.data.objects.new("GantryXYCarriage", None)
+# Machined cobalt-blue X-saddle riding on the twin chrome X-rails
+make_box("XSaddle", (0.36, 0.24, 0.22), (0.0, REAR_Y - 0.06, 0.02), mat_carriage, bevel=0.014, parent=x_bridge)
+for dz in (-0.04, 0.06):
+    make_cyl(f"XBearing_{dz:+.2f}", 0.042, 0.40,
+             (0.0, REAR_Y - 0.09, dz), rot=(0.0, math.pi * 0.5, 0.0), material=mat_brass, parent=x_bridge)
+# Cantilevered extruded aluminum Y-arm + twin polished chrome Y-rods extending forward over the bench!
+make_box("YCantileverBeam", (0.13, Y_ARM_LEN, 0.09), (0.0, Y_ARM_MID, 0.065), mat_extrusion, bevel=0.012, parent=x_bridge)
+for dx in (-0.088, 0.088):
+    make_cyl(f"YLinearRod_{dx:+.2f}", 0.022, Y_ARM_LEN - 0.08,
+             (dx, Y_ARM_MID, -0.025), rot=(math.pi * 0.5, 0.0, 0.0), material=mat_rail, parent=x_bridge)
+# Front end-cap & rear Y-axis NEMA-17 stepper motor on the cantilevered Y-arm
+make_box("YFrontCap", (0.24, 0.065, 0.14), (0.0, Y_ARM_MIN - 0.02, 0.02), mat_dark_metal, bevel=0.010, parent=x_bridge)
+make_box("YStepperMotor", (0.16, 0.18, 0.16), (0.0, Y_ARM_MAX + 0.09, 0.04), mat_dark_metal, bevel=0.012, parent=x_bridge)
+make_cyl("YStepperPulley", 0.052, 0.04, (0.0, Y_ARM_MIN - 0.06, 0.02),
+         rot=(math.pi * 0.5, 0.0, 0.0), material=mat_brass, parent=x_bridge)
+
+# Moving Y-axis Trolley Carriage (slides FORWARD/BACKWARD along Y on the cantilevered arm!)
+xy_carriage = bpy.data.objects.new("GantryYTrolley", None)
 scn.collection.objects.link(xy_carriage)
 xy_carriage.parent = x_bridge
 xy_carriage.location = (0.0, 0.0, -0.025)
-make_box("TrolleyBody", (0.38, 0.36, 0.12), (0.0, 0.0, 0.0), mat_carriage, parent=xy_carriage)
-for dx in (-0.095, 0.095):
-    make_cyl(f"YBearing_{dx:+.2f}", 0.042, 0.40,
-             (dx, 0.0, 0.0), rot=(math.pi * 0.5, 0.0, 0.0), material=mat_accent, parent=xy_carriage)
-make_cyl("MountPlate", 0.39, 0.045, (0.0, 0.0, -0.082), material=mat_accent, parent=xy_carriage)
 
-# Underside of MountPlate in xy_carriage local space is at z = -0.1045 -> world Z = 2.74 - 0.02 - 0.025 - 0.1045 = 2.5905.
-# Flipped 180 deg around X, base_bot_z (-0.34) meets underside when robot_root local z = -0.1045 - 0.34 = -0.4445!
-# That puts pivot0 at world Z = 2.5905 - 0.34 = 2.2505, and straight hanging tip at Z = 2.2505 - 2.0985 = 0.152!
-ROBOT_LOCAL_Z = -0.1045 + BASE_BOT_Z  # -0.4445
+make_box("YTrolleyBody", (0.34, 0.34, 0.11), (0.0, 0.0, 0.0), mat_carriage, bevel=0.014, parent=xy_carriage)
+for dx in (-0.088, 0.088):
+    make_cyl(f"YBearing_{dx:+.2f}", 0.038, 0.38,
+             (dx, 0.0, 0.0), rot=(math.pi * 0.5, 0.0, 0.0), material=mat_brass, parent=xy_carriage)
+make_cyl("SpiRobMountPlate", 0.38, 0.042, (0.0, 0.0, -0.076), material=mat_brass, parent=xy_carriage)
+
+# Underside of SpiRobMountPlate in xy_carriage local space = -0.097 -> world Z = 2.52 - 0.025 - 0.097 = 2.398
+# Flipped 180 deg around X, base_bot_z (-0.34) meets plate when robot_root local Z = -0.097 - 0.34 = -0.437!
+# World pivot0 Z = 2.398 - 0.34 = 2.058!
+ROBOT_LOCAL_Z = -0.097 + BASE_BOT_Z  # -0.437
 
 # ---------- 3-string SpiRob built at identity under robot_root, then mounted UPSIDE DOWN ----------
 robot_root = bpy.data.objects.new("SpiRobRoot", None)
@@ -370,7 +504,7 @@ for i in range(N):
     o.location = p
     o.rotation_mode = "QUATERNION"
     t = i / (N - 1)
-    o.data.materials.append(mat("Link%02d" % i, (0.95, 0.44 - 0.22 * t, 0.07 + 0.24 * t), 0.0, 0.34))
+    o.data.materials.append(mat("Link%02d" % i, (0.95, 0.44 - 0.22 * t, 0.07 + 0.24 * t), 0.0, 0.30, coat=0.25))
     bpy.context.view_layer.update()
     o.parent = parent_obj
     o.matrix_parent_inverse = parent_obj.matrix_world.inverted()
@@ -442,25 +576,17 @@ robot_root.location = (0.0, 0.0, ROBOT_LOCAL_Z)
 robot_root.rotation_euler = (math.pi, 0.0, 0.0)
 bpy.context.view_layer.update()
 
-print(f"Upside-down SpiRob: base_top Z={base.matrix_world.translation.z + 0.34:.3f}, "
-      f"pivot0 Z={links[0].matrix_world.translation.z:.3f}, "
-      f"straight tip Z={links[-1].matrix_world.translation.z:.3f}")
-
-# ---------- two-zone 3-string spiral pose (proximal reach + distal wrap!) ----------
-# Proximal links (0..5) control elevation/lift & throw whip; distal links (6..21) wrap tightly around ball!
+# ---------- two-zone 3-string spiral pose ----------
 def set_arm_pose(prox_curl, dist_curl, phi_rad):
     phi_local = -phi_rad
     bend_axis = Vector((-math.sin(phi_local), math.cos(phi_local), 0.0))
     for j, o in enumerate(links):
         t = j / (N - 1)
-        # Smooth blend from proximal curl (j=0..5) to distal spiral wrap (j=6..21)
         blend = smoothstep((t - 0.16) / 0.24)
         c = prox_curl * (1.0 - blend) + dist_curl * blend
-        ang = MAXA * c
-        o.rotation_quaternion = Quaternion(bend_axis, ang)
+        o.rotation_quaternion = Quaternion(bend_axis, MAXA * c)
 
 def get_pocket_center():
-    """Center of the distal spiral loop (links 9..20) where the ball sits cradled."""
     bpy.context.view_layer.update()
     pts = [links[i].matrix_world.translation for i in range(9, 21)]
     return sum(pts, Vector((0.0, 0.0, 0.0))) / len(pts)
@@ -468,52 +594,44 @@ def get_pocket_center():
 TOSS_DIR = (CUP_XY - PICK_XY).normalized()
 PHI_TOSS = math.atan2(TOSS_DIR.y, TOSS_DIR.x)
 
-# Measure distal-wrap grasp pocket when proximal stays nearly vertical (reaches right down to pickup pedestal!)
 x_bridge.location.x = 0.0
 xy_carriage.location.y = 0.0
-set_arm_pose(prox_curl=0.06, dist_curl=0.90, phi_rad=PHI_TOSS)
+set_arm_pose(prox_curl=0.02, dist_curl=0.88, phi_rad=PHI_TOSS)
 bpy.context.view_layer.update()
 pick_pocket_local = get_pocket_center()
-# Match pickup pedestal height so the ball sits EXACTLY inside the 3-string curled spiral pocket at grab!
+
+# Build sleek low pickup dock matched so the ball sits dead-center inside the wrapped 3-string tip!
 PICK_BALL_Z = pick_pocket_local.z
-PEDESTAL_H = max(0.08, PICK_BALL_Z - BALL_R * 0.96)
-pick_pedestal.scale.z = PEDESTAL_H / 0.50
-pick_pedestal.location = (PICK_XY.x, PICK_XY.y, PEDESTAL_H * 0.5)
-pick_ring.location = (PICK_XY.x, PICK_XY.y, PEDESTAL_H)
+DOCK_H = max(0.14, PICK_BALL_Z - BALL_R * 0.90)
+pickup_dock = build_pickup_dock(PICK_XY, DOCK_H)
 ball.location = (PICK_XY.x, PICK_XY.y, PICK_BALL_Z)
 
-# Measure lifted pocket when proximal curls up to 0.72 (lifts ball cleanly high above pedestal!)
-set_arm_pose(prox_curl=0.72, dist_curl=0.95, phi_rad=PHI_TOSS)
+set_arm_pose(prox_curl=0.58, dist_curl=0.92, phi_rad=PHI_TOSS)
 bpy.context.view_layer.update()
 lift_pocket_local = get_pocket_center()
-print(f"Grasp pocket Z (distal wrap): {pick_pocket_local.z:.3f} (pedestal H={PEDESTAL_H:.3f}, ball Z={PICK_BALL_Z:.3f}), "
-      f"Lifted pocket Z: {lift_pocket_local.z:.3f}")
+
+set_arm_pose(prox_curl=0.40, dist_curl=0.38, phi_rad=PHI_TOSS)
+bpy.context.view_layer.update()
+release_pocket_local = get_pocket_center()
+
+print(f"Studio SpiRob: pivot0 Z={links[0].matrix_world.translation.z:.3f} | "
+      f"pickup pocket Z={pick_pocket_local.z:.3f} (dock H={DOCK_H:.3f}) | "
+      f"lift pocket Z={lift_pocket_local.z:.3f} | release pocket Z={release_pocket_local.z:.3f}")
 
 GANTRY_PICK_XY = PICK_XY - Vector((pick_pocket_local.x, pick_pocket_local.y))
 
-# Timeline beats
-F_ARRIVE = 42
-F_WRAP_START = 34
-F_GRAB = 74
-F_WINDUP = 118
-F_RELEASE = 134
+# Timeline beats (240 frames @ 30 fps = 8.0s)
+F_ARRIVE = 40
+F_WRAP_START = 32
+F_GRAB = 70
+F_LIFT = 104
+F_RELEASE = 128
 
-# Subtle bounce target ring on table (moved to exact calibrated Bullet contact after bake)
-bpy.ops.mesh.primitive_torus_add(
-    major_radius=0.25, minor_radius=0.012, major_segments=48, minor_segments=12,
-    location=(0.15, 0.05, 0.004)
-)
-bounce_ring = bpy.context.object
-bounce_ring.name = "BounceZoneRing"
-for poly in bounce_ring.data.polygons:
-    poly.use_smooth = True
-bounce_ring.data.materials.append(mat_bounce_ring)
-
-# ---------- setup Blender Bullet Rigid Body World ----------
+# ---------- setup Blender Bullet Rigid Body World (realistic elastomer/ping-pong restitution!) ----------
 bpy.ops.rigidbody.world_add()
 rbw = scn.rigidbody_world
-rbw.substeps_per_frame = 20
-rbw.solver_iterations = 30
+rbw.substeps_per_frame = 20          # 600 Hz physics substeps for crisp, accurate contact & bounce
+rbw.solver_iterations = 32
 rbw.point_cache.frame_start = 1
 rbw.point_cache.frame_end = END
 
@@ -531,40 +649,41 @@ def add_rb(obj, rb_type, shape, mass=1.0, restitution=0.5, friction=0.5, margin=
         rb.mesh_source = mesh_source
     return rb
 
-add_rb(table, "PASSIVE", "BOX", restitution=0.90, friction=0.14, margin=0.002)
-add_rb(cup, "PASSIVE", "MESH", restitution=0.24, friction=0.70, margin=0.002, mesh_source="FINAL")
-ball_rb = add_rb(ball, "ACTIVE", "SPHERE", mass=0.08, restitution=0.90, friction=0.14, margin=0.002)
-ball_rb.linear_damping = 0.01
-ball_rb.angular_damping = 0.06
+# Combined table-ball restitution e_eff = 0.915 * 0.915 = 0.837 (authentic ITTF ping-pong / elastomer ball on hard bench!)
+add_rb(table, "PASSIVE", "BOX", restitution=0.915, friction=0.22, margin=0.002)
+add_rb(cup, "PASSIVE", "MESH", restitution=0.26, friction=0.65, margin=0.002, mesh_source="FINAL")
+ball_rb = add_rb(ball, "ACTIVE", "SPHERE", mass=0.045, restitution=0.915, friction=0.22, margin=0.002)
+ball_rb.linear_damping = 0.008
+ball_rb.angular_damping = 0.04
 
-# ---------- keyframe 2D XY gantry, 3-string SpiRob, coupled spools, and ball handoff ----------
+# ---------- animate 2D XY gantry, 3-string SpiRob, coupled spools, and smooth swing-release ----------
 def animate_all(v_release):
     for o in [x_bridge, xy_carriage, ball] + links + spools:
         o.animation_data_clear()
 
-    P_REL = Vector((-0.24, -0.05, 1.08))
     dt = 1.0 / FPS
+    gantry_start = Vector((0.40, 0.55))     # visibly offset in BOTH X and Y at frame 1
+    gantry_lift_xy = Vector((-1.10, -0.22))
+    # Position gantry at F_RELEASE so the arm's actual release pocket sits right around (-0.42, -0.10, ~1.35)
+    gantry_rel_xy = Vector((-0.42 - release_pocket_local.x, -0.10 - release_pocket_local.y))
+    gantry_follow = gantry_rel_xy + Vector((0.26, 0.06))
 
-    gantry_start = Vector((0.35, 0.65))     # starts offset in BOTH X and Y!
-    gantry_carry = Vector((-0.92, -0.18))   # mid-transport XY
-    gantry_rel_xy = Vector((P_REL.x - lift_pocket_local.x * 0.65, P_REL.y - lift_pocket_local.y * 0.65))
-    gantry_follow = gantry_rel_xy + Vector((0.12, 0.08))
-
+    # 1) Keyframe 2D XY gantry + 3-string SpiRob links
     for f in range(1, END + 1):
-        # 1) 2D XY Gantry motion along BOTH X-bridge and Y-trolley
         if f <= F_ARRIVE:
             u = smootherstep((f - 1.0) / (F_ARRIVE - 1.0))
             gxy = gantry_start.lerp(GANTRY_PICK_XY, u)
         elif f <= F_GRAB:
             gxy = GANTRY_PICK_XY.copy()
-        elif f <= F_WINDUP:
-            u = smootherstep((f - F_GRAB) / (F_WINDUP - F_GRAB))
-            gxy = GANTRY_PICK_XY.lerp(gantry_carry, u)
+        elif f <= F_LIFT:
+            u = smootherstep((f - F_GRAB) / (F_LIFT - F_GRAB))
+            gxy = GANTRY_PICK_XY.lerp(gantry_lift_xy, u)
         elif f <= F_RELEASE:
-            u = smoothstep((f - F_WINDUP) / (F_RELEASE - F_WINDUP))
-            gxy = gantry_carry.lerp(gantry_rel_xy, u)
-        elif f <= F_RELEASE + 26:
-            u = smootherstep((f - F_RELEASE) / 26.0)
+            # Smooth forward swing acceleration matching the release direction
+            u = smoothstep((f - F_LIFT) / (F_RELEASE - F_LIFT))
+            gxy = gantry_lift_xy.lerp(gantry_rel_xy, u)
+        elif f <= F_RELEASE + 24:
+            u = smootherstep((f - F_RELEASE) / 24.0)
             gxy = gantry_rel_xy.lerp(gantry_follow, u)
         else:
             gxy = gantry_follow.copy()
@@ -574,60 +693,63 @@ def animate_all(v_release):
         x_bridge.keyframe_insert("location", index=0, frame=f)
         xy_carriage.keyframe_insert("location", index=1, frame=f)
 
-        # 2) 3-String SpiRob pose: stay safely clear of table -> distal wrap around ball -> proximal lift -> whip release!
         if f < F_WRAP_START:
             u = smoothstep((f - 1.0) / (F_WRAP_START - 1.0))
-            prox = 0.36 - 0.30 * u
-            dist = 0.16 * u
-            phi = PHI_TOSS + 0.30 * (1.0 - u)
+            prox = 0.34 - 0.32 * u
+            dist = 0.14 * u
+            phi = PHI_TOSS + 0.32 * (1.0 - u)
         elif f <= F_GRAB:
             u = smootherstep((f - F_WRAP_START) / (F_GRAB - F_WRAP_START))
-            prox = 0.06
-            dist = 0.16 + (0.90 - 0.16) * u
+            prox = 0.02
+            dist = 0.14 + (0.88 - 0.14) * u
             phi = PHI_TOSS
-        elif f <= F_WINDUP:
-            # Coil proximal links to LIFT the wrapped ball high off the pedestal while gantry glides across!
-            u = smootherstep((f - F_GRAB) / (F_WINDUP - F_GRAB))
-            prox = 0.06 + (0.72 - 0.06) * u
-            dist = 0.90 + 0.05 * u
+        elif f <= F_LIFT:
+            # Coil proximal links to lift the ball smoothly off the low dock!
+            u = smootherstep((f - F_GRAB) / (F_LIFT - F_GRAB))
+            prox = 0.02 + (0.58 - 0.02) * u
+            dist = 0.88 + 0.04 * u
             phi = PHI_TOSS
         elif f <= F_RELEASE:
-            # Whip & open distal links to sling the ball downward-forward toward the bounce zone!
-            u = smoothstep((f - F_WINDUP) / (F_RELEASE - F_WINDUP))
-            prox = 0.72 - 0.26 * u
-            dist = 0.96 - 0.62 * u
+            # Gentle forward-downward uncurl swing to release the ball naturally!
+            u = smoothstep((f - F_LIFT) / (F_RELEASE - F_LIFT))
+            prox = 0.58 - 0.18 * u
+            dist = 0.92 - 0.54 * u
             phi = PHI_TOSS
-        elif f <= F_RELEASE + 26:
-            # Open follow-through pose high above the table (zero clipping!)
-            u = smootherstep((f - F_RELEASE) / 26.0)
-            prox = 0.46 - 0.06 * u
-            dist = 0.34 - 0.18 * u
+        elif f <= F_RELEASE + 28:
+            u = smootherstep((f - F_RELEASE) / 28.0)
+            prox = 0.40 - 0.04 * u
+            dist = 0.38 - 0.22 * u
             phi = PHI_TOSS
         else:
-            # Gentle 3-string 3D celebration wave overhead while watching ball settle in cup
-            u = (f - (F_RELEASE + 26)) / max(1.0, (END - (F_RELEASE + 26)))
-            prox = 0.40 + 0.08 * math.sin(u * math.pi)
-            dist = 0.16 + 0.18 * math.sin(u * math.pi)
-            phi = PHI_TOSS + 0.55 * math.sin(u * math.pi)
+            u = (f - (F_RELEASE + 28)) / max(1.0, (END - (F_RELEASE + 28)))
+            prox = 0.36 + 0.06 * math.sin(u * math.pi)
+            dist = 0.16 + 0.12 * math.sin(u * math.pi)
+            phi = PHI_TOSS + 0.38 * math.sin(u * math.pi)
 
         set_arm_pose(prox, dist, phi)
         for o in links:
             o.keyframe_insert("rotation_quaternion", frame=f)
 
-    # Second pass: ball kinematic ride inside pocket -> exact launch trajectory handoff at F_RELEASE
+    # Measure the EXACT world position of the SpiRob pocket at F_RELEASE so release has ZERO jump!
+    scn.frame_set(F_RELEASE)
+    bpy.context.view_layer.update()
+    P_REL = get_pocket_center()
+
+    # 2) Keyframe ball kinematic path (1..F_RELEASE) smoothly tangent to (P_REL, v_release)!
     ball_pick_pos = Vector((PICK_XY.x, PICK_XY.y, PICK_BALL_Z))
     for f in range(1, F_RELEASE + 1):
         scn.frame_set(f)
         bpy.context.view_layer.update()
         if f <= F_GRAB:
             bpos = ball_pick_pos.copy()
-        elif f <= F_RELEASE - 10:
+        elif f <= F_RELEASE - 12:
             u = smoothstep((f - F_GRAB) / 14.0)
             pocket = get_pocket_center()
-            pocket.z = max(BALL_R, pocket.z)
             bpos = ball_pick_pos.lerp(pocket, u)
         else:
-            u = smoothstep((f - (F_RELEASE - 10)) / 7.0)
+            # Smoothly blend from pocket to exact tangent P_REL + v_release * (f - F_RELEASE) * dt
+            # over 12 frames so motion is completely continuous & natural into Bullet release!
+            u = smoothstep((f - (F_RELEASE - 12)) / 9.0)
             pocket = get_pocket_center()
             launch_pos = P_REL + v_release * ((f - F_RELEASE) * dt)
             bpos = pocket.lerp(launch_pos, u)
@@ -650,7 +772,7 @@ def animate_all(v_release):
                 if kp.co.x >= F_RELEASE - 4:
                     kp.interpolation = "LINEAR"
 
-    # Third pass: exact tendon-length coupled rotation of all 3 spools
+    # 3) Exact tendon-length coupled rotation of all 3 spools
     def tendon_length(k):
         emps = cable_anchors[k]
         tot = 0.0
@@ -676,7 +798,7 @@ def animate_all(v_release):
     for sp in spools:
         smooth_keys(sp)
 
-# ---------- Bullet Rigid Body bake & calibration loop ----------
+# ---------- Bullet Rigid Body bake & gentle-toss trajectory calibration ----------
 def bake_and_measure():
     bpy.ops.ptcache.free_bake_all()
     bpy.ops.ptcache.bake_all(bake=True)
@@ -688,7 +810,7 @@ def bake_and_measure():
         bpy.context.view_layer.update()
         p = ball.matrix_world.translation.copy()
         pts.append((f, p))
-        if bounce_frame is None and p.z < BALL_R + 0.06 and f > F_RELEASE + 2:
+        if bounce_frame is None and p.z < BALL_R + 0.045 and f > F_RELEASE + 3:
             bounce_frame = f
         if bounce_frame is not None and f > bounce_frame and p.z > peak_after_bounce:
             peak_after_bounce = p.z
@@ -727,68 +849,65 @@ def bake_and_measure():
         "in_cup": in_cup,
     }
 
-v_rel = Vector((2.15, 0.52, -5.15))
+# Gentle, physically natural forward-downward release (~11 frames falling -> crisp bounce -> ~22 frames arc!)
+v_rel = Vector((1.75, 0.36, -1.65))
 best_res = None
-for it in range(7):
+for it in range(8):
     animate_all(v_rel)
     res = bake_and_measure()
     best_res = res
     exy = res["entry_xy"]
+    dt_fall = None if res["bounce_frame"] is None else (res["bounce_frame"] - F_RELEASE)
     print(f"[Calib {it}] v=({v_rel.x:.3f},{v_rel.y:.3f},{v_rel.z:.3f}) -> "
-          f"bounce_f={res['bounce_frame']}, peak_z={res['peak_z']:.3f}, "
+          f"fall={dt_fall}f, bounce_f={res['bounce_frame']}, peak_z={res['peak_z']:.3f}, "
           f"entry={None if exy is None else (round(exy.x,3), round(exy.y,3))}, "
           f"final=({res['final_p'].x:.3f},{res['final_p'].y:.3f},{res['final_p'].z:.3f}), "
           f"in_cup={res['in_cup']}")
-    if res["in_cup"] and exy is not None and (exy - CUP_XY).length < 0.07:
-        print("CALIBRATED: dead-center bounce into cup verified in Bullet Rigid Body!")
+    if res["in_cup"] and exy is not None and (exy - CUP_XY).length < 0.06 and res["peak_z"] >= CUP_H + BALL_R + 0.32:
+        print("CALIBRATED: realistic gentle bounce dead-center into cup verified in Bullet Rigid Body!")
         break
     if res["bounce_frame"] is None:
-        v_rel.z -= 0.6
+        v_rel.z -= 0.45
         continue
-    if res["peak_z"] < CUP_H + BALL_R + 0.30:
-        v_rel.z -= 0.50
-    elif res["peak_z"] > CUP_H + BALL_R + 0.72:
-        v_rel.z += 0.35
+    if res["peak_z"] < CUP_H + BALL_R + 0.32:
+        v_rel.z -= 0.35
+    elif res["peak_z"] > CUP_H + BALL_R + 0.65:
+        v_rel.z += 0.25
     if exy is not None:
         err = CUP_XY - exy
-        t_flight = max(0.45, (res["entry_frame"] - F_RELEASE) / FPS)
+        t_flight = max(0.65, (res["entry_frame"] - F_RELEASE) / FPS)
         v_rel.x += 0.85 * err.x / t_flight
         v_rel.y += 0.85 * err.y / t_flight
     else:
         err = CUP_XY - Vector((res["final_p"].x, res["final_p"].y))
-        v_rel.x += 0.6 * err.x
-        v_rel.y += 0.6 * err.y
+        v_rel.x += 0.55 * err.x
+        v_rel.y += 0.55 * err.y
 
 assert best_res["bounce_frame"] is not None, "Ball did not bounce on table!"
-assert best_res["peak_z"] > CUP_H + BALL_R * 0.8, f"peak_z={best_res['peak_z']:.3f} too low!"
+assert best_res["bounce_frame"] - F_RELEASE >= 7, f"Fall too abrupt ({best_res['bounce_frame'] - F_RELEASE}f)!"
+assert best_res["peak_z"] > CUP_H + BALL_R * 0.9, f"peak_z={best_res['peak_z']:.3f} did not clear cup rim!"
 assert best_res["in_cup"], f"Ball ended at {best_res['final_p']}, not inside cup at {CUP_XY}!"
 
-# Verify no SpiRob link ever clips below table top Z=0
 min_link_z = 999.0
 for f in range(1, END + 1, 4):
     scn.frame_set(f)
     bpy.context.view_layer.update()
     for l in links:
-        z = l.matrix_world.translation.z
-        if z < min_link_z:
-            min_link_z = z
-print(f"Minimum SpiRob link pivot Z across animation: {min_link_z:.3f} (table top = 0.000)")
-
-# Center subtle bounce ring right on the actual Bullet bounce impact point
-scn.frame_set(best_res["bounce_frame"])
-bpy.context.view_layer.update()
-bp = ball.matrix_world.translation
-bounce_ring.location = (bp.x, bp.y, 0.004)
-print(f"Real Bullet bounce at ({bp.x:.3f}, {bp.y:.3f}) on frame {best_res['bounce_frame']}")
+        min_link_z = min(min_link_z, l.matrix_world.translation.z)
+print(f"Min SpiRob link pivot Z: {min_link_z:.3f} | Fall frames: {best_res['bounce_frame'] - F_RELEASE} | "
+      f"Arc frames: {best_res['entry_frame'] - best_res['bounce_frame']}")
 
 anchor_coll.hide_viewport = True
 anchor_coll.hide_render = True
 
-# ---------- camera & studio lighting ----------
+# ---------- cinematic camera & 3-point studio lighting ----------
 target = bpy.data.objects.new("CamTarget", None)
 scn.collection.objects.link(target)
 cam_d = bpy.data.cameras.new("Cam")
 cam_d.lens = 38
+cam_d.dof.use_dof = True
+cam_d.dof.focus_object = target
+cam_d.dof.aperture_fstop = 7.1
 cam = bpy.data.objects.new("Camera", cam_d)
 scn.collection.objects.link(cam)
 tc = cam.constraints.new("TRACK_TO")
@@ -797,17 +916,13 @@ tc.track_axis = "TRACK_NEGATIVE_Z"
 tc.up_axis = "UP_Y"
 scn.camera = cam
 
-# Camera elevated cleanly ABOVE the overhead gantry (or clear 3/4 view) so you clearly see:
-# 1) Both X and Y rails + blue XY moving platform gliding in 2D overhead,
-# 2) Upside-down 3-string SpiRob wrapping & lifting the ball,
-# 3) Crisp table bounce & arc into the cup,
-# 4) Finale glide up & closer looking right DOWN into the cup so the red ball inside is unmistakably visible!
+# Clean unobstructed 3/4 view with generous headroom showing the full 2D XY gantry + cantilevered Y-arm -> hero finale into cup!
 cam_keys = [
-    (1,   (-0.05, 0.00, 1.38), (0.30, -7.20, 4.05)),
-    (74,  (-0.35, -0.10, 1.18), (-0.30, -6.70, 3.55)),
-    (130, (0.05,  0.00, 1.20), (0.25, -6.95, 3.65)),
-    (180, (0.75,  0.22, 0.90), (1.05, -5.85, 3.45)),
-    (END, (1.28,  0.34, 0.55), (1.72, -3.55, 3.35)),
+    (1,   (-0.05, 0.10, 1.32), (0.55, -7.15, 3.15)),
+    (70,  (-0.35, 0.05, 1.24), (-0.15, -6.85, 2.95)),
+    (128, (0.05,  0.05, 1.24), (0.35, -6.95, 2.95)),
+    (175, (0.68,  0.15, 0.96), (0.95, -5.85, 2.85)),
+    (END, (1.22,  0.26, 0.50), (1.58, -3.45, 2.95)),
 ]
 for f, tloc, cloc in cam_keys:
     target.location = tloc; target.keyframe_insert("location", frame=f)
@@ -828,13 +943,16 @@ def add_light(name, loc, energy, size, rgb=(1, 1, 1), aim=None):
     c.track_axis = "TRACK_NEGATIVE_Z"
     c.up_axis = "UP_Y"
 
-add_light("Key", (4.5, -5.5, 6.8), 2100, 4.2, (1.0, 0.97, 0.92))
-add_light("Fill", (-5.5, -4.0, 4.2), 750, 5.0, (0.84, 0.91, 1.0))
-add_light("Rim", (-1.5, 5.5, 5.5), 1150, 3.5, (0.95, 0.98, 1.0))
+# Balanced studio key + cool fill + crisp rim (no highlight clipping on cream cup interior!)
+add_light("StudioKey", (4.2, -4.8, 5.8), 1850, 3.8, (1.0, 0.95, 0.88))
+add_light("StudioFill", (-5.2, -3.6, 3.6), 720, 4.8, (0.78, 0.88, 1.0))
+add_light("StudioRim", (-1.0, 4.8, 5.4), 1450, 3.2, (0.94, 0.97, 1.0))
+add_light("TopSoftbox", (0.2, -0.4, 5.6), 420, 4.2, (0.98, 0.98, 1.0))
 
 world = scn.world or bpy.data.worlds.new("World")
 scn.world = world
-world.node_tree.nodes["Background"].inputs[0].default_value = (0.075, 0.085, 0.105, 1.0)
+world.node_tree.nodes["Background"].inputs[0].default_value = (0.04, 0.046, 0.06, 1.0)
+world.node_tree.nodes["Background"].inputs[1].default_value = 0.65
 
 # ---------- render settings ----------
 for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
@@ -856,6 +974,7 @@ scn.render.ffmpeg.codec = "H264"
 scn.render.ffmpeg.constant_rate_factor = "HIGH"
 try:
     scn.eevee.taa_render_samples = 32
+    scn.eevee.use_raytracing = True
 except Exception:
     pass
 
@@ -874,7 +993,7 @@ if "--previews" in args:
         pass
     r.image_settings.file_format = "PNG"
     r.resolution_percentage = 50
-    for f in (1, 74, 118, best_res["bounce_frame"], best_res["peak_frame"], 228):
+    for f in (1, 70, 108, best_res["bounce_frame"], best_res["peak_frame"], 228):
         scn.frame_set(f)
         r.filepath = os.path.join(out_dir, f"frame_{f:03d}.png")
         bpy.ops.render.render(write_still=True)
