@@ -3,6 +3,7 @@ extends CharacterBody3D
 
 const F = preload("res://robot/forms.gd")
 const ARM = preload("res://robot/arm.tscn")
+const GRAB_ARM_REACH_SCALE := 1.22
 var arms: Array[SpiRobArm] = []
 var active_arm := 0
 var reach_target := Vector3.ZERO
@@ -96,7 +97,7 @@ func _ready():
 		var a = ARM.instantiate()
 		a.name = ["arm_L","arm_R","leg_FL","leg_FR","leg_BL","leg_BR"][i]
 		var side = -1 if i%2==0 else 1
-		a.unit = .18 if i<2 else .14
+		a.unit = .18 * GRAB_ARM_REACH_SCALE if i < 2 else .14
 		a.cad = true
 		a.position = Vector3(.36*side,1.25,0) if i<2 else Vector3(.16*side,.74,.14 if i<4 else -.14)
 		a.rotation.z = PI - side*(.27 if i<2 else .1)

@@ -123,7 +123,7 @@ func play(dt,down,tuck):
 	world.y+=g.offset_y
 	var obj=key()
 	var node=place.pieces.get(obj)
-	g.target=origin+(world-origin).limit_length(1.02) if not tuck else origin+Vector3(0,-.31,.26)
+	g.target=origin+(world-origin).limit_length(1.02 * SpiRobBody.GRAB_ARM_REACH_SCALE) if not tuck else origin+Vector3(0,-.31,.26)
 	if down and not was_held and not tuck:
 		var grip: int = 2 if obj == "wave" else g.grip_state(focus(), 63.0, focus(), 1.42)
 		if grip == 2:
@@ -237,11 +237,12 @@ func play(dt,down,tuck):
 				if progress>169:
 					advance()
 				return
-			var desired=Vector3(clampf(world.x,origin.x-.93,origin.x+.93),clampf(world.y,1.064,1.67),.28)
+			var lateral_reach := .93 * SpiRobBody.GRAB_ARM_REACH_SCALE
+			var desired=Vector3(clampf(world.x,origin.x-lateral_reach,origin.x+lateral_reach),clampf(world.y,1.064,1.67),.28)
 			if chapter==2:
 				var height=clampf(1.199+g.offset_y,1.08,1.65)
 				var projected=ray+aim*((height-ray.y)/minf(-.005,aim.y))
-				var relative=Vector2(projected.x-origin.x,projected.z-origin.z).limit_length(1.19)
+				var relative=Vector2(projected.x-origin.x,projected.z-origin.z).limit_length(1.19 * SpiRobBody.GRAB_ARM_REACH_SCALE)
 				desired=Vector3(origin.x+relative.x,height,origin.z+relative.y)
 			else:
 				desired.x=clampf(desired.x,-2.17,2.09)

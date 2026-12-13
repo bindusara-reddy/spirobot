@@ -48,7 +48,7 @@ var wide_view := false
 const READY_GRIP = Color("a8edb0")
 const LEVER_TOP = Vector3(.619, 1.5, .472)
 const MUG_SNAP_RADIUS := .34
-const MUG_REACH := 1.52
+const MUG_REACH := 1.52 * SpiRobBody.GRAB_ARM_REACH_SCALE
 var sfx = preload("res://story/foley.gd").new()
 var chores = preload("res://story/chores.gd").new()
 var chapter = 0
@@ -331,7 +331,7 @@ func item():
 func grip_state(aim_point: Vector3, radius: float, reach_point: Vector3, reach: float) -> int:
 	if cam.is_position_behind(aim_point) or cursor.distance_to(cam.unproject_position(aim_point)) >= radius:
 		return 0
-	return 2 if actor.arms[actor.active_arm].global_position.distance_to(reach_point) < reach else 1
+	return 2 if actor.arms[actor.active_arm].global_position.distance_to(reach_point) < reach * SpiRobBody.GRAB_ARM_REACH_SCALE else 1
 
 func kitchen_grip_state() -> int:
 	var center: Vector3 = item().position
@@ -509,7 +509,7 @@ func play(dt,pressed,tuck):
 			notice("Move closer with WASD or swap arms with Q")
 	target = origin+Vector3(0,-.38,.28)
 	if not tuck:
-		target = origin+origin.direction_to(point)*minf(.98,origin.distance_to(point))
+		target = origin + (point - origin).limit_length(.98 * SpiRobBody.GRAB_ARM_REACH_SCALE)
 	if holding:
 		if stage==1:
 			# Measure the pull against the lever so camera motion cannot move it.
@@ -523,13 +523,14 @@ func play(dt,pressed,tuck):
 				holding = false
 				offset_y = 0
 		else:
-			var x = clampf(point.x,origin.x-.89,origin.x+.89)
+			var lateral_reach := .89 * SpiRobBody.GRAB_ARM_REACH_SCALE
+			var x = clampf(point.x, origin.x - lateral_reach, origin.x + lateral_reach)
 			var y = clampf(point.y-.1,1.03,1.68)
 			var destination = Vector3(clampf(x,-2.1,2.13),y,.31)
 			if stage==4:
 				var height=clampf(1.15+offset_y,1.05,1.66)
 				var aim=ray+dir*((height-ray.y)/minf(-.01,dir.y))
-				var lateral=Vector2(aim.x-origin.x,aim.z-origin.z).limit_length(1.35)
+				var lateral=Vector2(aim.x-origin.x,aim.z-origin.z).limit_length(1.35 * SpiRobBody.GRAB_ARM_REACH_SCALE)
 				destination=Vector3(origin.x+lateral.x,height,origin.z+lateral.y)
 			if stage in [0, 4]:
 				destination = mug_carry_target(destination, origin, dt)
@@ -1018,6 +1019,14 @@ func run_checks():
 		handoff = mug_carry_target(aim, origin, .016)
 	assert(handoff.is_equal_approx(aim) and mug_control == MugControl.AIM)
 	print("PASS: walking carry, stable stop, and smooth pointer handoff")
+	origin = actor.arms[actor.active_arm].global_position
+	var within_extension = origin + Vector3.RIGHT * 1.5
+	cursor = cam.unproject_position(within_extension)
+	assert(grip_state(within_extension, 54.0, within_extension, 1.36) == 2)
+	var beyond_extension = origin + Vector3.RIGHT * 1.75
+	cursor = cam.unproject_position(beyond_extension)
+	assert(grip_state(beyond_extension, 54.0, beyond_extension, 1.36) == 1)
+	print("PASS: extended reach and out-of-range feedback")
 	print("PASS: clatter, coaster, lever, brew, pour, delivery, gaze penalty (%.1f vs %.1f), suspicion loss" % [away_susp, facing_susp])
 	get_tree().quit()
 
