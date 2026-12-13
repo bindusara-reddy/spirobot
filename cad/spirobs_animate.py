@@ -226,10 +226,10 @@ BASE_BOT_Z = rig["base_bot_z"] * S  # -0.34
 
 # Open-front rear-portal 2D XY gantry (ZERO front beams blocking the camera!)
 REAR_Y = 1.18                 # rear X-rail mounted cleanly at the back of the bench
-GANTRY_Z = 2.52               # overhead X-rail height
+GANTRY_Z = 2.54               # overhead X-rail height
 GX_HALF = 2.65
-BALL_R = 0.175
-PICK_XY = Vector((-1.55, -0.35))
+BALL_R = 0.155
+PICK_XY = Vector((-1.55, -0.32))
 CUP_XY = Vector((1.58, 0.32))
 CUP_H = 0.54
 CUP_R_BOT_IN = 0.34
@@ -576,50 +576,112 @@ robot_root.location = (0.0, 0.0, ROBOT_LOCAL_Z)
 robot_root.rotation_euler = (math.pi, 0.0, 0.0)
 bpy.context.view_layer.update()
 
-# ---------- two-zone 3-string spiral pose ----------
-def set_arm_pose(prox_curl, dist_curl, phi_rad):
-    phi_local = -phi_rad
-    bend_axis = Vector((-math.sin(phi_local), math.cos(phi_local), 0.0))
+# ---------- TRUE 3D HORIZONTAL EQUATORIAL SPIRAL WRAP KINEMATICS (all 3 cables!) ----------
+# Exact link lengths & outer radii from FreeCAD rig.json for mathematically flush sphere-tangent wrapping
+HOLE_R_FRAC = rig.get("hole_r_frac", 0.72)
+LINK_LEN = [
+    ((rig["pivots"][j + 1][2] if j + 1 < N else rig["length_mm"]) - rig["pivots"][j][2]) * S
+    for j in range(N)
+]
+LINK_R_OUT = [
+    0.5 * (link_r_bot[j] + link_r_top[j]) * S / HOLE_R_FRAC
+    for j in range(N)
+]
+J_WRAP_START = 6  # links 0..5 control reach & lift; links 6..21 wrap ~250 deg horizontally flush around ball!
+WRAP_CLEARANCE = 0.005
+THETA_WRAP = []
+for j in range(N):
+    if j < J_WRAP_START:
+        THETA_WRAP.append(0.0)
+    else:
+        r_center = BALL_R + LINK_R_OUT[j] + WRAP_CLEARANCE
+        ang = 2.0 * math.asin(min(0.99, LINK_LEN[j] / (2.0 * r_center)))
+        THETA_WRAP.append(min(MAXA, ang))
+
+print(f"Equatorial 3D wrap total angle (links {J_WRAP_START}..{N-1}): "
+      f"{math.degrees(sum(THETA_WRAP[J_WRAP_START:])):.1f} deg around R={BALL_R:.3f} ball")
+
+def set_equatorial_pose(lift_u, wrap_u, yaw_offset=0.0):
+    """
+    True 3-string 3D grasp pose:
+      - At lift_u = 0.0 (pickup): links 0..1 hang straight down (reaching low to pickup dock!),
+        links 2..5 bend 86 deg into horizontal plane right at the ball's equator.
+      - At lift_u = 1.0 (lifted carry): links 0..5 all bend smoothly up to 118 deg total,
+        hoisting the tightly encircled ball +0.65 units up into the air!
+      - Links 6..21 curl orthogonally around local -X (HORIZONTAL equatorial spiral around the ball's waist!).
+    """
+    # Proximal joint angles smoothly interpolate from reach-low (lift_u=0) to hoisted-high (lift_u=1)
+    # Reach-low: [0, 0, 21.5, 21.5, 21.5, 21.5] deg (sum=86 deg, hangs low!)
+    # Hoisted:   [20.5, 20.5, 20.5, 20.5, 20.5, 16.0] deg (sum=118.5 deg, lifts high!)
+    ang_low = [0.0, 0.0, 21.5, 21.5, 21.5, 21.5]
+    ang_high = [20.5, 20.5, 20.5, 20.5, 20.5, 16.0]
     for j, o in enumerate(links):
-        t = j / (N - 1)
-        blend = smoothstep((t - 0.16) / 0.24)
-        c = prox_curl * (1.0 - blend) + dist_curl * blend
-        o.rotation_quaternion = Quaternion(bend_axis, MAXA * c)
+        if j < J_WRAP_START:
+            deg = ang_low[j] + (ang_high[j] - ang_low[j]) * lift_u
+            rad = min(MAXA, math.radians(deg))
+            if j == 0 and abs(yaw_offset) > 1e-5:
+                o.rotation_quaternion = Quaternion(Vector((0.0, 0.0, 1.0)), yaw_offset) @ Quaternion(Vector((0.0, 1.0, 0.0)), rad)
+            else:
+                o.rotation_quaternion = Quaternion(Vector((0.0, 1.0, 0.0)), rad)
+        else:
+            t = (j - J_WRAP_START) / max(1.0, float(N - 1 - J_WRAP_START))
+            u_j = smoothstep((wrap_u * 1.25) - 0.25 * t) if wrap_u < 0.999 else 1.0
+            ang = THETA_WRAP[j] * u_j
+            o.rotation_quaternion = Quaternion(Vector((-1.0, 0.0, 0.0)), ang)
 
-def get_pocket_center():
+def get_equatorial_ball_center():
+    """Exact osculating sphere center tangent to the inner surface of wrapped links 7..20."""
     bpy.context.view_layer.update()
-    pts = [links[i].matrix_world.translation for i in range(9, 21)]
-    return sum(pts, Vector((0.0, 0.0, 0.0))) / len(pts)
+    centers = []
+    for j in range(7, N - 1):
+        mw = links[j].matrix_world
+        rot3 = mw.to_3x3()
+        mid = mw.translation + rot3 @ Vector((0.0, 0.0, LINK_LEN[j] * 0.5))
+        n_in = (rot3 @ Vector((0.0, 1.0, 0.0))).normalized()
+        centers.append(mid + n_in * (BALL_R + LINK_R_OUT[j] + WRAP_CLEARANCE))
+    return sum(centers, Vector((0.0, 0.0, 0.0))) / len(centers)
 
-TOSS_DIR = (CUP_XY - PICK_XY).normalized()
-PHI_TOSS = math.atan2(TOSS_DIR.y, TOSS_DIR.x)
+def measure_wrap_gaps(ball_c):
+    """Return (min_gap, max_gap, mean_gap) between link inner surfaces and ball surface for links 6..21."""
+    bpy.context.view_layer.update()
+    gaps = []
+    for j in range(6, N):
+        mw = links[j].matrix_world
+        mid = mw.translation + mw.to_3x3() @ Vector((0.0, 0.0, LINK_LEN[j] * 0.5))
+        gap = (mid - ball_c).length - (BALL_R + LINK_R_OUT[j])
+        gaps.append(gap)
+    return min(gaps), max(gaps), sum(gaps) / len(gaps)
 
 x_bridge.location.x = 0.0
 xy_carriage.location.y = 0.0
-set_arm_pose(prox_curl=0.02, dist_curl=0.88, phi_rad=PHI_TOSS)
+set_equatorial_pose(lift_u=0.0, wrap_u=1.0)
 bpy.context.view_layer.update()
-pick_pocket_local = get_pocket_center()
+pick_ball_local = get_equatorial_ball_center()
+gmin, gmax, gavg = measure_wrap_gaps(pick_ball_local)
+print(f"Equatorial wrap contact check (links 6..21): min_gap={gmin:+.4f}, mean_gap={gavg:+.4f}, max_gap={gmax:+.4f}")
 
-# Build sleek low pickup dock matched so the ball sits dead-center inside the wrapped 3-string tip!
-PICK_BALL_Z = pick_pocket_local.z
-DOCK_H = max(0.14, PICK_BALL_Z - BALL_R * 0.90)
+# Build sleek aluminum pickup dock supporting the ball cleanly from BELOW while the horizontal wrap hugs its equator!
+PICK_BALL_Z = pick_ball_local.z
+DOCK_H = max(0.14, PICK_BALL_Z - BALL_R * 0.88)
 pickup_dock = build_pickup_dock(PICK_XY, DOCK_H)
 ball.location = (PICK_XY.x, PICK_XY.y, PICK_BALL_Z)
 
-set_arm_pose(prox_curl=0.64, dist_curl=0.92, phi_rad=PHI_TOSS)
+set_equatorial_pose(lift_u=1.0, wrap_u=1.0)
 bpy.context.view_layer.update()
-lift_pocket_local = get_pocket_center()
+lift_ball_local = get_equatorial_ball_center()
 
 print(f"Studio SpiRob: pivot0 Z={links[0].matrix_world.translation.z:.3f} | "
-      f"pickup pocket Z={pick_pocket_local.z:.3f} (dock H={DOCK_H:.3f}) | "
-      f"lift/drop pocket Z={lift_pocket_local.z:.3f}")
+      f"pickup ball Z={pick_ball_local.z:.3f} (dock H={DOCK_H:.3f}) | "
+      f"lift/drop ball Z={lift_ball_local.z:.3f}")
 
-GANTRY_PICK_XY = PICK_XY - Vector((pick_pocket_local.x, pick_pocket_local.y))
+GANTRY_PICK_XY = PICK_XY - Vector((pick_ball_local.x, pick_ball_local.y))
+lift_pocket_local = lift_ball_local
+get_pocket_center = get_equatorial_ball_center
 
 # Timeline beats (240 frames @ 30 fps = 8.0s)
 F_ARRIVE = 38
-F_WRAP_START = 30
-F_GRAB = 68
+F_WRAP_START = 34
+F_GRAB = 70
 F_LIFT = 104
 F_RELEASE = 126
 
@@ -628,8 +690,9 @@ F_RELEASE = 126
 scn.gravity = (0.0, 0.0, -31.6)
 bpy.ops.rigidbody.world_add()
 rbw = scn.rigidbody_world
-rbw.substeps_per_frame = 20          # 600 Hz physics substeps for crisp, accurate bounce
+rbw.substeps_per_frame = 60          # 1800 Hz physics substeps for exact substep-independent restitution!
 rbw.solver_iterations = 32
+rbw.use_split_impulse = True
 rbw.point_cache.frame_start = 1
 rbw.point_cache.frame_end = END
 
@@ -647,7 +710,7 @@ def add_rb(obj, rb_type, shape, mass=1.0, restitution=0.5, friction=0.5, margin=
         rb.mesh_source = mesh_source
     return rb
 
-# Combined table-ball restitution e_eff = 0.905 * 0.905 = 0.819 (real ITTF ping-pong / superball on hard bench)
+# Combined table-ball restitution e_eff = 0.905 * 0.905 = 0.819 (exact ITTF ping-pong / elastomer ball on hard bench)
 add_rb(table, "PASSIVE", "BOX", restitution=0.905, friction=0.22, margin=0.002)
 add_rb(cup, "PASSIVE", "MESH", restitution=0.32, friction=0.60, margin=0.002, mesh_source="FINAL")
 ball_rb = add_rb(ball, "ACTIVE", "SPHERE", mass=0.045, restitution=0.905, friction=0.22, margin=0.002)
@@ -714,40 +777,42 @@ def animate_all(v_xy):
         xy_carriage.keyframe_insert("location", index=1, frame=f)
 
         if f < F_WRAP_START:
-            u = smoothstep((f - 1.0) / (F_WRAP_START - 1.0))
-            prox = 0.34 - 0.32 * u
-            dist = 0.14 * u
-            phi = PHI_TOSS + 0.32 * (1.0 - u)
+            # Approach over pickup dock with distal arm open & ready to snake around the ball's equator!
+            u = smootherstep((f - 1.0) / (F_WRAP_START - 1.0))
+            lift_u = 0.35 * (1.0 - u)
+            wrap_u = 0.08 * u
+            yaw = 0.25 * (1.0 - u)
         elif f <= F_GRAB:
+            # Snake the 3-string spiral ~240+ deg horizontally flush around the ball's waist!
             u = smootherstep((f - F_WRAP_START) / (F_GRAB - F_WRAP_START))
-            prox = 0.02
-            dist = 0.14 + (0.88 - 0.14) * u
-            phi = PHI_TOSS
+            lift_u = 0.0
+            wrap_u = 0.08 + 0.92 * u
+            yaw = 0.0
         elif f <= F_LIFT:
-            # Coil proximal links to lift the ball smoothly high off the dock!
+            # Lift the tightly encircled ball smoothly off the dock by curling proximal links upward!
             u = smootherstep((f - F_GRAB) / (F_LIFT - F_GRAB))
-            prox = 0.02 + (0.64 - 0.02) * u
-            dist = 0.88 + 0.04 * u
-            phi = PHI_TOSS
+            lift_u = u
+            wrap_u = 1.0
+            yaw = 0.0
         elif f <= F_RELEASE:
-            # Hold steady lifted cradle while 2D gantry cruises at constant v_xy -> pure horizontal release!
-            prox = 0.64
-            dist = 0.92
-            phi = PHI_TOSS
+            # Hold ball tightly gripped inside the equatorial spiral while 2D gantry cruises horizontally at v_xy!
+            lift_u = 1.0
+            wrap_u = 1.0
+            yaw = 0.0
         elif f <= F_RELEASE + 10:
-            # Immediately pull & swing the 3-string tip cleanly UP and BACK-LEFT so the falling ball has 100% clearance!
+            # Rapidly uncoil the horizontal spiral radially outward so the ball drops straight down with ZERO clipping!
             u = smootherstep((f - F_RELEASE) / 10.0)
-            prox = 0.64 + 0.14 * u
-            dist = 0.92 - 0.72 * u
-            phi = PHI_TOSS + 1.05 * u
+            lift_u = 1.0
+            wrap_u = 1.0 - 0.92 * u
+            yaw = -0.35 * u
         else:
-            # Relaxed open overhead watch pose cleanly to the left while ball bounces into cup
+            # Relaxed open pose overhead while watching the ball bounce cleanly into the cup
             u = (f - (F_RELEASE + 10)) / max(1.0, (END - (F_RELEASE + 10)))
-            prox = 0.78 - 0.36 * smoothstep(u * 2.2)
-            dist = 0.20 - 0.06 * smoothstep(u * 2.2)
-            phi = PHI_TOSS + 1.05 - 0.70 * smoothstep(u * 2.2)
+            lift_u = 1.0 - 0.45 * smoothstep(u * 2.0)
+            wrap_u = 0.08
+            yaw = -0.35 + 0.35 * smoothstep(u * 2.0)
 
-        set_arm_pose(prox, dist, phi)
+        set_equatorial_pose(lift_u, wrap_u, yaw_offset=yaw)
         for o in links:
             o.keyframe_insert("rotation_quaternion", frame=f)
 
@@ -1024,7 +1089,7 @@ if "--previews" in args:
         pass
     r.image_settings.file_format = "PNG"
     r.resolution_percentage = 50
-    for f in (F_RELEASE, F_RELEASE + 5, best_res["bounce_frame"], best_res["peak_frame"], best_res["entry_frame"], 220):
+    for f in (F_GRAB, F_LIFT, F_RELEASE, F_RELEASE + 4, best_res["bounce_frame"], best_res["peak_frame"]):
         scn.frame_set(f)
         r.filepath = os.path.join(out_dir, f"frame_{f:03d}.png")
         bpy.ops.render.render(write_still=True)
