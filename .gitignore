@@ -1,0 +1,5 @@
+.godot/
+*.blend[0-9]*
+*.FCBak
+.DS_Store
+preview_110.png

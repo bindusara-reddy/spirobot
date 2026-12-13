@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://dmlrdhcu422r8"
+path="res://.godot/imported/Link13.obj-d4a06ab30e3a86a52e11454e3c783ffd.mesh"
+
+[deps]
+
+files=["res://.godot/imported/Link13.obj-d4a06ab30e3a86a52e11454e3c783ffd.mesh"]
+
+source_file="res://parts/Link13.obj"
+dest_files=["res://.godot/imported/Link13.obj-d4a06ab30e3a86a52e11454e3c783ffd.mesh", "res://.godot/imported/Link13.obj-d4a06ab30e3a86a52e11454e3c783ffd.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false
