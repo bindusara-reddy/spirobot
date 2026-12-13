@@ -66,6 +66,10 @@ var saved = ConfigFile.new()
 var finished = false
 var acting = preload("res://kitchen/acting.gd").new()
 var momentum := Vector3.ZERO
+enum MugControl { AIM, CARRY, HANDOFF }
+var mug_control := MugControl.AIM
+var carry_position := Vector3.ZERO
+var carry_cursor := Vector2.ZERO
 var previous_grip := false
 var peak := 0.
 var spills := 0
@@ -355,6 +359,44 @@ func mug_destination(raw: Vector3, origin: Vector3) -> Vector3:
 	var height_weight = 1.0 - smoothstep(.1, .2, absf(offset_y))
 	return raw.lerp(dock + Vector3.UP * .09, reach_weight * pointer_weight * height_weight)
 
+func mug_carry_target(aim: Vector3, origin: Vector3, dt: float) -> Vector3:
+	var walking: Vector2 = actor.walking
+	var velocity: Vector3 = actor.velocity
+	if walking.length_squared() > .01 or Vector2(velocity.x, velocity.z).length_squared() > .018:
+		# Keep the cup in a stable spot at Arthur's side, clear of his turning torso.
+		var side = -1.0 if actor.active_arm == 0 else 1.0
+		var forward = cam.global_basis.z
+		forward.y = 0.0
+		var right = cam.global_basis.x
+		right.y = 0.0
+		carry_position = actor.position + right.normalized() * (.48 * side) + forward.normalized() * .29
+		carry_position.y = clampf(1.13 + offset_y, .98, 1.42)
+		carry_cursor = cursor
+		mug_control = MugControl.CARRY
+		return carry_position
+
+	if mug_control == MugControl.CARRY:
+		var dock: Vector3 = goal()
+		var dock_cursor = cam.unproject_position(dock + Vector3.UP * .08)
+		var targeting_dock = (
+			origin.distance_to(dock) < MUG_REACH
+			and not cam.is_position_behind(dock)
+			and cursor.distance_to(dock_cursor) < 35.0
+		)
+		if not targeting_dock and cursor.distance_squared_to(carry_cursor) < 100.0:
+			carry_position.y = clampf(1.13 + offset_y, .98, 1.42)
+			return carry_position
+		mug_control = MugControl.HANDOFF
+
+	var destination = mug_destination(aim, origin)
+	if mug_control == MugControl.HANDOFF:
+		# Rejoin pointer aim gradually when the cursor and cup are far apart.
+		carry_position = carry_position.move_toward(destination, dt * 3.0)
+		if carry_position != destination:
+			return carry_position
+		mug_control = MugControl.AIM
+	return destination
+
 func goal():
 	if stage==0: return room.pad
 	if stage==1: return Vector3(.555,1.27,.47)
@@ -373,6 +415,7 @@ func noise():
 
 func release():
 	holding = false
+	mug_control = MugControl.AIM
 	offset_y = 0
 	if stage==1:
 		room.handle.position.y = 1.5
@@ -457,6 +500,7 @@ func play(dt,pressed,tuck):
 		var grip = kitchen_grip_state()
 		if grip == 2:
 			holding = true
+			mug_control = MugControl.AIM
 			momentum = Vector3.ZERO
 			if stage == 1:
 				grabbed_y = cursor.y - cam.unproject_position(LEVER_TOP).y
@@ -488,11 +532,12 @@ func play(dt,pressed,tuck):
 				var lateral=Vector2(aim.x-origin.x,aim.z-origin.z).limit_length(1.35)
 				destination=Vector3(origin.x+lateral.x,height,origin.z+lateral.y)
 			if stage in [0, 4]:
-				destination = mug_destination(destination, origin)
+				destination = mug_carry_target(destination, origin, dt)
 			# Dampen near a landing so the mug settles before release.
 			var prop = item()
 			var steady = Input.is_key_pressed(KEY_SHIFT)
-			var damping := 21.0 if steady else 14.0
+			var guided_carry = mug_control != MugControl.AIM
+			var damping := 21.0 if steady or guided_carry else 14.0
 			if stage in [0, 4] and destination.distance_to(goal()) < .26:
 				damping = 21.0
 			var steps = maxi(1,ceili(dt*120))
@@ -503,10 +548,11 @@ func play(dt,pressed,tuck):
 			x = item().position.x
 			y = item().position.y
 			if stage!=3:
-				room.mug.rotation.z = clampf(-momentum.x * .13, -.62, .62)
-				room.mug.rotation.x = clampf(momentum.z * .13, -.62, .62)
+				var sway := .06 if guided_carry else .13
+				room.mug.rotation.z = clampf(-momentum.x * sway, -.62, .62)
+				room.mug.rotation.x = clampf(momentum.z * sway, -.62, .62)
 				var horizontal_speed = Vector2(momentum.x, momentum.z).length()
-				if stage == 4 and horizontal_speed > 3.85 and not mug_on_destination():
+				if stage == 4 and not guided_carry and horizontal_speed > 3.85 and not mug_on_destination():
 					spills += 1
 					suspicion += 9
 					alarm = 3
@@ -641,7 +687,7 @@ func _physics_process(dt):
 	if walk or pressed: started = true
 	var precision_walk = Input.is_key_pressed(KEY_SHIFT) or tuck
 	actor.walking = walk * (.34 if precision_walk else 1.)
-	var concentrating = not chapter and (holding or pressed and kitchen_grip_state() == 2) and not tuck
+	var concentrating = not chapter and mug_control == MugControl.AIM and (holding or pressed and kitchen_grip_state() == 2) and not tuck
 	acting.update(dt,cam,cursor if started else cam.unproject_position(focus),focus,watched,concentrating)
 	if not chapter:
 		room.update(self,dt)
@@ -857,7 +903,7 @@ func _draw():
 		draw_set_transform(Vector2.ZERO)
 		if can_release:
 			ink(dock.x - 29.0, dock.y + 43.0, "Release", 20, READY_GRIP)
-	var help = ["Walk the mug to the coaster. Release when the ring turns green.","Pull down on the gold lever.","Brewing…","Hold the pot over the cup   %d%%"%int(fill*100),"Hold Shift to steady the cup. Release when the tray ring turns green."][stage]
+	var help = ["Hold the mug and walk. Stop to aim at the coaster.","Pull down on the gold lever.","Brewing…","Hold the pot over the cup   %d%%"%int(fill*100),"Hold the mug and walk to the tray. Stop to aim, then release on green."][stage]
 	if not started:
 		help = "WASD / Arrows   Walk     Hold click / E   Grab     C   Wide view     T   Footwork"
 	hint_line(warning if warning_time>0 else help)
@@ -954,6 +1000,24 @@ func run_checks():
 	frame_view(.016)
 	assert(not cam.transform.is_equal_approx(grab_camera))
 	print("PASS: settled grab camera and height-aware release")
+	cursor = Vector2(10, 10)
+	actor.walking = Vector2.RIGHT
+	var origin: Vector3 = actor.arms[actor.active_arm].global_position
+	var aim = Vector3(-1.5, 1.13, .31)
+	var carry_start = mug_carry_target(aim, origin, .016)
+	actor.position.x += .5
+	cursor += Vector2(40, 0)
+	var carry_end = mug_carry_target(aim, origin, .016)
+	assert(is_equal_approx(carry_end.x - carry_start.x, .5))
+	actor.walking = Vector2.ZERO
+	assert(mug_carry_target(aim, origin, .016).is_equal_approx(carry_end))
+	cursor += Vector2(15, 0)
+	var handoff = mug_carry_target(aim, origin, .016)
+	assert(handoff.distance_to(carry_end) <= .049)
+	for step in 120:
+		handoff = mug_carry_target(aim, origin, .016)
+	assert(handoff.is_equal_approx(aim) and mug_control == MugControl.AIM)
+	print("PASS: walking carry, stable stop, and smooth pointer handoff")
 	print("PASS: clatter, coaster, lever, brew, pour, delivery, gaze penalty (%.1f vs %.1f), suspicion loss" % [away_susp, facing_susp])
 	get_tree().quit()
 
