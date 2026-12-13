@@ -6,6 +6,7 @@ var beat = 0.
 var timer = 0.
 var occluders = []
 var avatar
+var facing_yaw := 0.0
 const F = preload("res://robot/forms.gd")
 
 func setup(body):
@@ -37,7 +38,6 @@ func update(dt,camera,pointer,focus,watching):
 		if shoes[i].position==Vector3.ZERO: shoes[i].position=foot
 		shoes[i].rotation = Vector3(.31*cos(phase)*stride, .24*(-1 if i%2==0 else 1),0)
 	var nod = sin(timer*2.7)*.007 + stride*.027*abs(sin(beat))
-	var yaw = camera.rotation.y
 	var offset = (pointer-camera.unproject_position(avatar.global_position+Vector3.UP*1.57)).limit_length(140)/140
 	for i in 2:
 		eyes[i].position.x = (-.117 if i==0 else .117)+offset.x*.033
@@ -50,4 +50,14 @@ func update(dt,camera,pointer,focus,watching):
 	if avatar.worn.coat:
 		avatar.wardrobe.coat.rotation.z = -.063*avatar.velocity.x
 		avatar.wardrobe.coat.position.y = .99+nod
-	avatar.rotation.y = lerp_angle(avatar.rotation.y,clampf(yaw+.39*offset.x+avatar.velocity.x*.29,-.83,1.59),dt*5)
+	var move_xz := Vector2(avatar.velocity.x, avatar.velocity.z)
+	var target_yaw := facing_yaw + clampf(offset.x * 0.28, -0.35, 0.35)
+	if absf(move_xz.y) > 0.15:
+		facing_yaw = atan2(move_xz.x, move_xz.y)
+		target_yaw = facing_yaw
+	elif absf(move_xz.x) > 0.12:
+		# Keep current front/back orientation while strafing along the counter
+		var base_yaw := PI if cos(facing_yaw) < 0.0 else 0.0
+		var strafe_sign := -1.0 if cos(facing_yaw) < 0.0 else 1.0
+		target_yaw = base_yaw + clampf(move_xz.x * 0.32 * strafe_sign + offset.x * 0.22, -0.68, 0.68)
+	avatar.rotation.y = lerp_angle(avatar.rotation.y, target_yaw, dt * 6.0)

@@ -57,6 +57,7 @@ var momentum := Vector3.ZERO
 var previous_grip := false
 var peak := 0.
 var spills := 0
+var gaze_cd := 0.0
 var stream
 var curl = JSON.parse_string(FileAccess.get_file_as_string("res://kitchen/curl.json"))
 var blend_frame := 0.0
@@ -288,6 +289,29 @@ func release():
 			else: room.mug.position.y = .99
 			noise()
 
+func gaze_risk(focus_pos: Vector3, active_action: bool, tuck: bool) -> Dictionary:
+	var fwd := Vector2(actor.global_basis.z.x, actor.global_basis.z.z)
+	var to_obj := Vector2(focus_pos.x - actor.global_position.x, focus_pos.z - actor.global_position.z)
+	var look_risk := 0.0
+	var blind_tell := 0.0
+	if active_action and fwd.length_squared() > 0.001 and to_obj.length() > 0.22:
+		var alignment := fwd.normalized().dot(to_obj.normalized())
+		if alignment < 0.25:
+			var away := clampf((0.25 - alignment) / 1.25, 0.0, 1.0)
+			look_risk = 14.0 * away
+			if alignment < -0.15:
+				blind_tell = 4.0 * away
+	# Exposed mechanical curl > 180 deg while empty (matches DESIGN.md)
+	var curl_risk := 0.0
+	if not holding and not tuck and actor.arms.size() > actor.active_arm:
+		var angles: PackedFloat32Array = actor.arms[actor.active_arm].get_state()["angles"]
+		var total_curl := 0.0
+		for a in angles:
+			total_curl += a
+		if absf(total_curl) > PI:
+			curl_risk = 5.0
+	return {"watched_risk": look_risk + curl_risk, "blind_tell": blind_tell, "looking_away": look_risk > 3.5}
+
 func play(dt,pressed,tuck):
 	var origin = actor.arms[actor.active_arm].global_position
 	var ray = cam.project_ray_origin(cursor)
@@ -380,12 +404,24 @@ func play(dt,pressed,tuck):
 						room.coffee.hide()
 	actor.reach_target = target
 	actor.grasp_intent = float(holding)
+	gaze_cd = maxf(0.0, gaze_cd - dt)
+	var g_info := gaze_risk(item().position if holding else target, holding or (pressed and not tuck), tuck)
 	var risk = 0.0
 	if not actor.worn.hat: risk += 8
 	if holding: risk += 12
 	if actor.velocity.length()>1: risk += 5
+	risk += float(g_info["watched_risk"])
 	if watched and risk>0:
 		suspicion += risk*dt*(.25 if tuck else 1)
+		if g_info["looking_away"] and gaze_cd <= 0.0:
+			gaze_cd = 2.5
+			notice("Look at what you're doing! Face the counter.")
+	elif float(g_info["blind_tell"]) > 0.0:
+		# Reaching/pouring completely behind your back raises suspicion even when distracted
+		suspicion += float(g_info["blind_tell"]) * dt
+		if gaze_cd <= 0.0:
+			gaze_cd = 2.5
+			notice("Reaching blind looks suspicious! Face the coffee.")
 	elif alarm==0:
 		suspicion -= 4*dt
 	suspicion = clampf(suspicion,0,100)
@@ -659,13 +695,31 @@ func run_checks():
 	click_at(room.tray,true,.5)
 	click_at(room.tray,false)
 	assert(stage==5 and not lost)
+	# Verify looking away from the coffee while holding raises more suspicion than facing it
 	stage = 0
+	lost = false
+	holding = true
+	clock = 7.0   # watched window (fmod(7.0, 9.5) >= 6)
+	alarm = 0.0
+	actor.position = Vector3(0.0, 0.0, 1.2)
+	room.mug.position = Vector3(0.0, 1.0, 0.31)
+	actor.rotation.y = PI   # facing -Z (directly toward the mug)
+	suspicion = 0.0
+	play(0.5, true, false)
+	var facing_susp := suspicion
+	actor.rotation.y = 0.0  # facing +Z (looking directly away from the mug)
+	suspicion = 0.0
+	play(0.5, true, false)
+	var away_susp := suspicion
+	assert(away_susp > facing_susp + 4.0, "Expected look-away suspicion penalty (facing=%.2f away=%.2f)" % [facing_susp, away_susp])
+	stage = 0
+	holding = false
 	suspicion = 99
 	alarm = 3
 	actor.drop("hat")
 	play(.2,false,false)
 	assert(lost)
-	print("PASS: clatter, coaster, lever, brew, pour, delivery, suspicion loss")
+	print("PASS: clatter, coaster, lever, brew, pour, delivery, gaze penalty (%.1f vs %.1f), suspicion loss" % [away_susp, facing_susp])
 	get_tree().quit()
 
 func strip(x,y,w,h,c):

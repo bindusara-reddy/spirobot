@@ -103,8 +103,14 @@ func play(dt,down,tuck):
 		g.actor.drop("hat")
 		g.noise()
 		g.notice("Biscuit!  Press Tab to retrieve your hat.")
-	var danger = (8. if not g.actor.worn.hat else 0.)+(6. if g.holding else 0.)+(9. if not g.actor.worn.coat else 0.)
-	g.suspicion = clampf(g.suspicion+(danger*(.21 if tuck else 1.) if g.watched and danger else -4.)*dt,0,100)
+	var g_info: Dictionary = g.gaze_risk(focus(), g.holding or (down and not tuck), tuck)
+	var danger = (8. if not g.actor.worn.hat else 0.)+(6. if g.holding else 0.)+(9. if not g.actor.worn.coat else 0.)+float(g_info["watched_risk"])
+	var delta_s := -4.0
+	if g.watched and danger > 0.0:
+		delta_s = danger * (.21 if tuck else 1.)
+	elif float(g_info["blind_tell"]) > 0.0:
+		delta_s = float(g_info["blind_tell"])
+	g.suspicion = clampf(g.suspicion + delta_s * dt, 0, 100)
 	g.peak=maxf(g.peak,g.suspicion)
 	if g.suspicion>=100:
 		g.lost=true

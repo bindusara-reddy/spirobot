@@ -12,6 +12,9 @@ func aim(pos,down=true,dt=.016):
 func reach(pos):
 	g.actor.position.x=clampf(pos.x-.36,-3.8,3.8)
 	if g.chapter==2: g.actor.position.z=pos.z+.75
+	var to_p := Vector2(pos.x - g.actor.position.x, pos.z - g.actor.position.z)
+	if to_p.length() > 0.05:
+		g.actor.rotation.y = atan2(to_p.x, to_p.y)
 
 func grab():
 	var p=c.focus()
