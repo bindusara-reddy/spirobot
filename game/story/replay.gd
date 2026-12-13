@@ -20,7 +20,7 @@ func sample(g,dt):
 			var t=smoothstep(.72,1.64,time)
 			pos=Vector3(-1.477,1.09,.34).lerp(r.pad+Vector3.UP*.174,t)+Vector3.UP*.31*sin(t*PI)
 		1:
-			if g.actor.position.x<-.22: move.x=1
+			if g.actor.position.x<-.61: move.x=1
 			down=time>1.23
 			pos=Vector3(.619,1.50-.34*smoothstep(1.32,1.78,time),.472)
 		2: pos=r.pot.position+Vector3.UP*.19

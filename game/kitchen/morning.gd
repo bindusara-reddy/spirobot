@@ -398,7 +398,7 @@ func balance(dt):
 	var velocity=actor.velocity
 	var impulse=Vector2(velocity.x,velocity.z)
 	var offset=actor.reach_target-actor.position
-	var tilt=Vector2(offset.x,offset.z).limit_length()*(.23 if holding else (.097 if started else 0.))
+	var tilt=Vector2(offset.x,offset.z).limit_length()*(.174 if holding else (.097 if started else 0.))
 	if step_side>=0:
 		tilt+=foot_motion*.21
 	var target_lean = impulse*.133 + tilt
@@ -528,10 +528,18 @@ func frame_view(dt):
 		center=Vector3(p.x*.55+.185,1.09,.54+(p.z-1.)*.48)
 		distance=4.17
 		high=1.42
-		if stage==4:
-			angle=-.306
+		if stage==1:
+			angle=.629
+			high=1.92
+		if stage in [2,3] or (stage==4 and not holding):
+			angle=.996
+			center=Vector3(p.x*.42,1.096,.725)
+			high=2.04
+			distance=3.43
+		if stage==4 and holding:
+			angle=lerpf(.97,-.306,smoothstep(-.18,1.14,p.x))
 			center=Vector3(p.x*.53+.91,1.1,1.44)
-			distance=4.83
+			distance=lerpf(3.62,4.83,smoothstep(.18,.85,p.x))
 			high=2.06
 	if chapter==3:angle=.05
 	if chapter==2:
@@ -542,6 +550,7 @@ func frame_view(dt):
 			var mark=chores.drop_zone() if holding else chores.focus()
 			center+=(mark-center).limit_length(1.42)*.36
 	var from=center+Vector3(sin(angle)*distance,high,cos(angle)*distance)
+	if not chapter: from.x=clampf(from.x,-3.79,3.79)
 	var blend=1.-exp(-dt*3.6) if camera_ready else 1.
 	cam.position=cam.position.lerp(from,blend)
 	cam.rotation=cam.rotation.lerp(Transform3D(Basis.IDENTITY,from).looking_at(center,Vector3.UP).basis.get_euler(),blend)

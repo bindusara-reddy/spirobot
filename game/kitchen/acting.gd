@@ -37,6 +37,7 @@ func update(dt,camera,pointer,focus,watching):
 		if shoes[i].position==Vector3.ZERO: shoes[i].position=foot
 		shoes[i].rotation = Vector3(.31*cos(phase)*stride, .24*(-1 if i%2==0 else 1),0)
 	var nod = sin(timer*2.7)*.007 + stride*.027*abs(sin(beat))
+	var yaw = camera.rotation.y
 	var offset = (pointer-camera.unproject_position(avatar.global_position+Vector3.UP*1.57)).limit_length(140)/140
 	for i in 2:
 		eyes[i].position.x = (-.117 if i==0 else .117)+offset.x*.033
@@ -49,4 +50,4 @@ func update(dt,camera,pointer,focus,watching):
 	if avatar.worn.coat:
 		avatar.wardrobe.coat.rotation.z = -.063*avatar.velocity.x
 		avatar.wardrobe.coat.position.y = .99+nod
-	avatar.rotation.y = lerp_angle(avatar.rotation.y,clampf(.28+.22*offset.x+avatar.velocity.x*.29,-.59,.74),dt*5)
+	avatar.rotation.y = lerp_angle(avatar.rotation.y,clampf(yaw+.39*offset.x+avatar.velocity.x*.29,-.83,1.59),dt*5)
