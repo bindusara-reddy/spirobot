@@ -72,6 +72,7 @@ var mug_control := MugControl.AIM
 var carry_position := Vector3.ZERO
 var carry_cursor := Vector2.ZERO
 var previous_grip := false
+var latched_grip := false
 var peak := 0.
 var spills := 0
 var gaze_cd := 0.0
@@ -301,6 +302,8 @@ func _input(e):
 			change((chapter+1)%5)
 			return
 	if e is InputEventKey and e.pressed and not e.echo:
+		if e.physical_keycode == KEY_E and not ankle_mode:
+			latched_grip = not latched_grip and not holding
 		if e.keycode in [KEY_BACKSPACE,KEY_F5]:
 			change(chapter)
 		if e.keycode == KEY_TAB:
@@ -346,7 +349,17 @@ func pointer_target(origin: Vector3, focus: Vector3, reach: float) -> Vector3:
 func grip_state(aim_point: Vector3, radius: float, reach_point: Vector3, reach: float) -> int:
 	if cam.is_position_behind(aim_point) or cursor.distance_to(cam.unproject_position(aim_point)) >= radius:
 		return 0
-	return 2 if actor.arms[actor.active_arm].global_position.distance_to(reach_point) < reach * SpiRobBody.GRAB_ARM_REACH_SCALE else 1
+	return 2 if hand_in_reach(reach_point, reach) >= 0 else 1
+
+func hand_in_reach(point: Vector3, reach: float) -> int:
+	var current: int = actor.active_arm
+	var alternate := 1 - current
+	var limit := reach * SpiRobBody.GRAB_ARM_REACH_SCALE
+	if actor.arms[current].global_position.distance_to(point) < limit:
+		return current
+	if actor.arms[alternate].global_position.distance_to(point) < limit:
+		return alternate
+	return -1
 
 func kitchen_grip_state() -> int:
 	var center: Vector3 = item().position
@@ -514,6 +527,8 @@ func play(dt,pressed,tuck):
 	if grab_edge and not holding and stage != 2 and not tuck:
 		var grip = kitchen_grip_state()
 		if grip == 2:
+			actor.active_arm = hand_in_reach(item().position, 1.36)
+			origin = actor.arms[actor.active_arm].global_position
 			holding = true
 			mug_control = MugControl.AIM
 			momentum = Vector3.ZERO
@@ -690,12 +705,13 @@ func _physics_process(dt):
 	var screen_right = Vector2(right.x, right.z).normalized()
 	var screen_down = Vector2(-screen_right.y, screen_right.x)
 	var walk = screen_right * input_direction.x + screen_down * input_direction.y
-	var pressed = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_physical_key_pressed(KEY_E)
+	var pressed = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or latched_grip
 	var tuck = Input.is_key_pressed(KEY_SPACE)
 	if replay:
 		walk=sample[0]
 		pressed=sample[1]
 	if ankle_mode:
+		latched_grip = false
 		pressed=false
 		if step_side>=0:
 			foot_motion=((cursor-foot_start)/136.).limit_length()
@@ -727,6 +743,8 @@ func _physics_process(dt):
 				sfx.play_note(462,734,.24)
 				last_stage=stage
 			if stage==2 and ticks%24==0: sfx.play_note(109,230,.128)
+		if not holding:
+			latched_grip = false
 		if grip!=holding: sfx.play_note(180,350 if holding else 99,.12)
 		if watched and not before: sfx.play_note(1237,1110,.4)
 	elif pointer_engaged and not ankle_mode and not tuck:
@@ -899,7 +917,7 @@ func _draw():
 				Vector2(br.position.x+br.size.x-8, br.position.y+br.size.y-2), Vector2(br.position.x-6, br.position.y+br.size.y)
 			]), Color("e04726") if bh else Color("183454"))
 			text_at(br.position.x+18, br.position.y+32, btn_labels[b], 21, Color("fffdf6") if bh else PAPER)
-		text_at(256,634,"WASD / Arrows  Walk    Click / E  Grab    Q  Swap    C  Wide    Shift  Slow    Tab  Disguise",18,Color("c9b99b"))
+		text_at(256,634,"WASD / Arrows  Walk    Hold click / Tap E  Grab    Q  Swap    C  Wide    Shift  Slow    Tab  Disguise",18,Color("c9b99b"))
 		return
 	if lost or stage==5:
 		draw_rect(Rect2(0,0,1152,720),Color(.07,.04,.1,.68))
@@ -925,10 +943,10 @@ func _draw():
 		draw_arc(Vector2.ZERO, 44.0, 0.0, TAU, 54, READY_GRIP if can_release else GOLD, 4.0, true)
 		draw_set_transform(Vector2.ZERO)
 		if can_release:
-			ink(dock.x - 29.0, dock.y + 43.0, "Release", 20, READY_GRIP)
+			ink(dock.x - 29.0, dock.y + 43.0, "E to release" if latched_grip else "Release", 20, READY_GRIP)
 	var help = ["Hold the mug and walk. Stop to aim at the coaster.","Pull down on the gold lever.","Brewing…","Hold the pot over the cup   %d%%"%int(fill*100),"Hold the mug and walk to the tray. Stop to aim, then release on green."][stage]
 	if not started:
-		help = "WASD / Arrows   Walk     Hold click / E   Grab     C   Wide view     T   Footwork"
+		help = "WASD / Arrows   Walk     Hold click / Tap E   Grab     C   Wide view     T   Footwork"
 	hint_line(warning if warning_time>0 else help)
 	if stage!=2:
 		draw_grip(kitchen_grip_state(), item().position + Vector3.UP * (0.0 if stage == 1 else .1))
@@ -1045,7 +1063,7 @@ func run_checks():
 	var within_extension = origin + Vector3.RIGHT * 1.5
 	cursor = cam.unproject_position(within_extension)
 	assert(grip_state(within_extension, 54.0, within_extension, 1.36) == 2)
-	var beyond_extension = origin + Vector3.RIGHT * 1.75
+	var beyond_extension = origin + Vector3.RIGHT * 2.5
 	cursor = cam.unproject_position(beyond_extension)
 	assert(grip_state(beyond_extension, 54.0, beyond_extension, 1.36) == 1)
 	print("PASS: extended reach and out-of-range feedback")
@@ -1057,6 +1075,19 @@ func run_checks():
 	tip = pointer_target(origin, aim_point, .98)
 	assert(is_equal_approx(tip.distance_to(origin), .98 * SpiRobBody.GRAB_ARM_REACH_SCALE))
 	print("PASS: cursor alignment and reach limit")
+	var alternate: int = 1 - actor.active_arm
+	var other_origin: Vector3 = actor.arms[alternate].global_position
+	var fallback_point = other_origin + (other_origin - origin).normalized() * 1.35
+	assert(hand_in_reach(fallback_point, 1.36) == alternate)
+	holding = false
+	var key = InputEventKey.new()
+	key.physical_keycode = KEY_E
+	key.pressed = true
+	_input(key)
+	assert(latched_grip)
+	_input(key)
+	assert(not latched_grip)
+	print("PASS: alternate-arm assist and keyboard latch")
 	print("PASS: clatter, coaster, lever, brew, pour, delivery, gaze penalty (%.1f vs %.1f), suspicion loss" % [away_susp, facing_susp])
 	get_tree().quit()
 

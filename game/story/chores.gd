@@ -127,6 +127,9 @@ func play(dt,down,tuck):
 	if down and not was_held and not tuck:
 		var grip: int = 2 if obj == "wave" else g.grip_state(focus(), 63.0, focus(), 1.42)
 		if grip == 2:
+			if obj != "wave":
+				g.actor.active_arm = g.hand_in_reach(focus(), 1.42)
+				origin = g.actor.arms[g.actor.active_arm].global_position
 			g.holding=true
 			start=cursor
 			previous=cursor
