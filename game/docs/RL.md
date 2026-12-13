@@ -99,7 +99,8 @@ All distance terms use normalized distance $d = \|\mathbf{p}_{\text{tip}} - \mat
 #### Stage 1 — Reach (`0 → 150k` steps)
 - **Setup:** Static target point sampled uniformly inside the reachable workspace shell ($r \in [0.25 L, 0.90 L]$, front hemisphere). `grasp_intent = 0.0`.
 - **Per-step reward:**
-  $$r_1 = -1.0\, d + 2.0 \exp(-8 d^2) - 0.02 \|\Delta \mathbf{a}\|^2 - 0.005 \|\mathbf{a}_{0:2}\|^2 + 3.0\,\mathbb{I}(d < 0.08)$$
+  $$r_1 = -1.0\, d + 2.0 \exp(-8 d^2) - 0.02 \|\Delta \mathbf{a}\|^2 - 0.005 \|\mathbf{a}_{0:2}\|^2 - 0.25\,\mathbb{I}\!\left(\left|\sum \theta_i\right| > \pi\right) + 3.0\,\mathbb{I}(d < 0.08)$$
+  - The empty-curl penalty ($|\sum \theta_i| > 180^\circ$ while `grasp_intent = 0`) mirrors the kitchen suspicion trigger in `DESIGN.md`, teaching Arthur to keep his arm looking natural while reaching!
 - **Done:** Horizon reached (`150` steps) or `d < 0.08` held for `20` consecutive steps (`+15.0` terminal bonus).
 - **Promotion gate:** `>= 85%` reach success over 50 eval episodes.
 
