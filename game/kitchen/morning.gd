@@ -25,6 +25,16 @@ var testing := false
 var cursor := Vector2.ZERO
 var target := Vector3.ZERO
 var assist = []
+var sfx = preload("res://story/foley.gd").new()
+var chores = preload("res://story/chores.gd").new()
+var chapter = 0
+var choosing = false
+var choice = 0
+var policy
+var ticks = 0
+var last_stage = 0
+var saved = ConfigFile.new()
+var finished = false
 var acting = preload("res://kitchen/acting.gd").new()
 var momentum := Vector3.ZERO
 var previous_grip := false
@@ -35,6 +45,24 @@ var curl = JSON.parse_string(FileAccess.get_file_as_string("res://kitchen/curl.j
 var blend_frame := 0.0
 
 func _ready():
+	saved.load("user://household.cfg")
+	chapter = get_tree().get_meta("chapter",0)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--level="): chapter=clampi(int(arg.right(1))-1,0,4)
+	add_child(sfx)
+	sfx.muted = get_tree().get_meta("quiet",false) or DisplayServer.get_name()=="headless" or "--photo" in OS.get_cmdline_user_args()
+	if chapter:
+		room.hide()
+		remove_child(room)
+		room.queue_free()
+		room = preload("res://story/places.gd").new()
+		add_child(room)
+		room.build(chapter)
+		chores.init(self,room,chapter)
+		if chapter==3: actor.position.x=-1.09
+	if FileAccess.file_exists("res://ai/policy_a_weights.json"):
+		policy = load("res://ai/policy_a.gd").new()
+		add_child(policy)
 	add_child(acting)
 	acting.setup(actor)
 	var env = Environment.new()
@@ -44,8 +72,9 @@ func _ready():
 	env.ambient_light_color = Color("ffe6da")
 	env.ambient_light_energy = .34
 	cam.environment = env
-	stream = room.box(0,0,0,.027,.28,.027,"6d3622")
-	stream.visible = false
+	if not chapter:
+		stream = room.box(0,0,0,.027,.28,.027,"6d3622")
+		stream.visible = false
 	# In manual mode fit a curved sleeve of CAD segments to the player's reach.
 	# Keep the physical chains for leg dynamics and policy training.
 	for i in 2:
@@ -60,11 +89,14 @@ func _ready():
 	if "--test-kitchen" in OS.get_cmdline_user_args():
 		testing = true
 		run_checks()
+	if "--check-story" in OS.get_cmdline_user_args():
+		testing = true
+		load("res://story/check.gd").new().run(self)
 	if "--photo" in OS.get_cmdline_user_args():
-		room.neighbor.rotation.x = -.12
+		if not chapter: room.neighbor.rotation.x = -.12
 		await get_tree().create_timer(.4).timeout
 		await RenderingServer.frame_post_draw
-		get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("res://../morning.png"))
+		get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("res://../morning.png" if not chapter else "res://../chapter%d.png"%chapter))
 		get_tree().quit()
 
 func sleeve(i, end):
@@ -106,9 +138,32 @@ func sleeve(i, end):
 		assist[i][j].transform = Transform3D(basis,last-z*sz*209.850888*(1-pow(.8911952581,j)))
 		last = p
 
+func change(i):
+	get_tree().set_meta("chapter",i)
+	get_tree().call_deferred("reload_current_scene")
+
 func _input(e):
 	if e.is_action_pressed("ui_cancel"):
-		get_tree().quit()
+		choosing=not choosing
+		choice=chapter
+		queue_redraw()
+		return
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode==KEY_M:
+			sfx.muted = not sfx.muted
+			get_tree().set_meta("quiet",sfx.muted)
+		if choosing:
+			if e.keycode in [KEY_UP,KEY_W]: choice=posmod(choice-1,5)
+			if e.keycode in [KEY_DOWN,KEY_S]: choice=posmod(choice+1,5)
+			if e.keycode==KEY_ENTER: change(choice)
+			if e.keycode==KEY_X: get_tree().quit()
+			if e.keycode>=KEY_1 and e.keycode<=KEY_5: change(e.keycode-KEY_1)
+			queue_redraw()
+			return
+		if stage==5 and e.keycode==KEY_ENTER:
+			change((chapter+1)%5)
+			return
+	if choosing: return
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode in [KEY_BACKSPACE,KEY_F5]:
 			get_tree().reload_current_scene()
@@ -116,6 +171,7 @@ func _input(e):
 			if not actor.worn.hat and actor.wardrobe.hat.global_position.distance_to(actor.global_position)>2:
 				notice("Walk back to your hat, then press Tab")
 			actor.equip("hat")
+			actor.equip("coat")
 		if e.keycode == KEY_Q:
 			actor.active_arm = 1-actor.active_arm
 	if e is InputEventMouseButton and e.pressed:
@@ -138,6 +194,7 @@ func notice(s):
 	warning_time = 1.6
 
 func noise():
+	sfx.play_note(980,175,.31)
 	alarm = 3
 	suspicion += 10
 	notice("Clatter!  Hold Space to look casual.")
@@ -271,13 +328,21 @@ func play(dt,pressed,tuck):
 	lost = suspicion>=100
 
 func _physics_process(dt):
-	if testing: return
+	if testing or choosing: return
+	if stage==5 and not finished:
+		finished=true
+		sfx.play_note(566,1170,.69)
+		var stars = 1+int(peak<40)+int(peak<40 and spills==0)
+		saved.set_value("stars",str(chapter),maxi(stars,saved.get_value("stars",str(chapter),0)))
+		saved.save("user://household.cfg")
 	if lost or stage==5:
 		actor.walking = Vector2.ZERO
 		queue_redraw()
 		return
 	cursor = get_global_mouse_position()
-	acting.update(dt,cam,cursor,item().position if not holding else goal(),watched)
+	var focus = chores.focus() if chapter else item().position
+	var dropping = chores.drop_zone() if chapter else goal()
+	acting.update(dt,cam,cursor,focus if not holding else dropping,watched)
 	var walk = Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
 	var pressed = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_E)
 	var tuck = Input.is_key_pressed(KEY_SPACE)
@@ -287,13 +352,34 @@ func _physics_process(dt):
 	actor.position.z = clampf(actor.position.z,1.06,2.05)
 	offset_y = clampf(offset_y+dt*(int(Input.is_key_pressed(KEY_R))-int(Input.is_key_pressed(KEY_F))),-.3,.55)
 	if started:
-		play(dt,pressed,tuck)
+		var before = watched
+		var grip = holding
+		if chapter:
+			chores.play(dt,pressed,tuck)
+		else:
+			play(dt,pressed,tuck)
+			if stage!=last_stage:
+				sfx.play_note(462,734,.24)
+				last_stage=stage
+			if stage==2 and ticks%24==0: sfx.play_note(109,230,.128)
+		if grip!=holding: sfx.play_note(180,350 if holding else 99,.12)
+		if watched and not before: sfx.play_note(1237,1110,.4)
+	ticks+=1
 	blend_frame = move_toward(blend_frame,105.0 if holding else 0.0,dt*180)
 	for i in 2:
 		var arm = actor.arms[i]
 		var active = started and i==actor.active_arm
-		arm.set_tension(.6 if active and holding else .12,.08)
-		sleeve(i,target if active else arm.global_position+Vector3(.14 if i else -.14,-.58,.28))
+		var tip = target if active else arm.global_position+Vector3(.14 if i else -.14,-.58,.28)
+		if active and policy and policy.is_ready():
+			if ticks%4==0:
+				policy.step_arm(arm,actor.reach_target,actor.grasp_intent,momentum,i==0)
+			var inferred = arm.get_state().tip
+			if inferred.is_finite():
+				tip = tip.lerp(inferred, .09 if holding else .24)
+		else:
+			arm.set_shoulder_target(0,0)
+			arm.set_tension(.6 if active and holding else .12,.08)
+		sleeve(i,tip)
 	queue_redraw()
 
 func text_at(x,y,s,size,c=PAPER):
@@ -310,11 +396,26 @@ func ink(x,y,s,size,col=PAPER):
 	text_at(x,y,s,size,col)
 
 func _draw():
+	if choosing:
+		draw_rect(Rect2(0,0,1152,720),Color(.12,.075,.19,.83))
+		ink(302,120,"COIL & COLLAR",57,GOLD)
+		for i in 5:
+			ink(316,208+i*69,("%d   "%(i+1))+chores.CHAPTERS[i],30,GOLD if choice==i else PAPER)
+			ink(742,208+i*69,"★".repeat(saved.get_value("stars",str(i),0)),24,GOLD)
+		ink(175,602,"↑ ↓   Select      Enter   Play      Esc   Resume      X   Quit      M   Sound "+("off" if sfx.muted else "on"),20)
+		ink(174,654,"WASD   Walk        Hold click   Reach        Q   Swap        Shift   Slow        Tab   Disguise",18)
+		return
 	if lost or stage==5:
-		draw_rect(Rect2(0,0,1152,720),Color(0.07,.04,.1,.62))
-		ink(322,300,"A little too human!" if lost else "Coffee, just how I like it.",40,GOLD)
-		ink(340,359,"Peak suspicion  %d%%      Spills  %d"%[peak,spills],23)
-		ink(365,436,"Backspace    /    Try again",22)
+		draw_rect(Rect2(0,0,1152,720),Color(.07,.04,.1,.68))
+		ink(188,244,"Cover blown!" if lost else ("Nothing to see here, human." if chapter==4 else "Perfectly ordinary."),43,GOLD)
+		ink(188,300,"One too many elbows." if lost else (chores.LINES[chapter] if chapter else "“Coffee, just how I like it.”"),24)
+		ink(188,362,"Peak suspicion  %d%%      Spills  %d"%[peak,spills],22)
+		if not lost:
+			ink(188,444,"Enter   /   "+("Play again" if chapter==4 else chores.CHAPTERS[chapter+1]),26,GOLD)
+		ink(188,503,"Backspace   Retry       Esc   Chapters",20)
+		return
+	if chapter:
+		chores.draw()
 		return
 	ink(32,49,"Morning Coffee",30,GOLD)
 	ink(32,83,TASKS[stage],21)
@@ -324,7 +425,7 @@ func _draw():
 	panel(Rect2(954,64,maxf(6,151*suspicion/100),6),Color("ff7741") if suspicion>45 else GOLD)
 	var help = ["Grab the orange mug. Set it on the green coaster.","Pull down on the gold lever.","Brewing…","Hold the pot over the cup   %d%%"%int(fill*100),"Walk right with the cup and serve it on the tray."][stage]
 	if not started:
-		help = "WASD   Walk       Hold click   Grab       Q   Swap hands       Space   Act normal"
+		help = "WASD   Walk       Hold click   Grab       Q   Swap hands       Esc   Chapters"
 	ink(32,686,warning if warning_time>0 else help,19,GOLD if warning_time>0 else PAPER)
 	if stage!=2:
 		var point = goal() if holding else item().position+Vector3.UP*.17
