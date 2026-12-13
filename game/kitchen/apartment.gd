@@ -71,19 +71,20 @@ func _ready():
 			box(x,1.17+k*.357,-2.147,.31,.35,.056,"87b8a3" if (j+k)%3 else "9bc8b6")
 	box(0,.451,-2.126,8.77,.994,.17,SAGE)
 	box(0,2.115,-2.109,8.62,.044,.118,IVORY)
-	# Window with sloping rooftops and gathered gingham drapes.
+	# Window with painted mid-century morning neighborhood vista and gathered gingham drapes.
 	box(-.665,1.898,-1.948,2.436,1.792,.118,WOOD)
-	box(-.665,1.898,-1.837,2.287,1.674,.109,"85d4e5")
-	oval(-.12,2.417,-1.75,.368,.368,.056,"ffedaa")
-	for i in 5:
-		var x=-1.556+i*.433
-		var h=.41+abs(sin(i*1.46))*.302
-		box(x,1.16+h/2,-1.729,.415,h,.071,["cf8874","f8d7a1","8ab7ab"][i%3])
-		box(x,1.141+h,-1.68,.318,.318,.054,["8d564d","dc6b48"][i%2]).rotation.z=.785
-		for s in [-1,1]:
-			box(x+.093*s,1.014+h,-1.633,.071,.119,.018,"425969")
-	for j in 7:
-		oval(-1.55+j*.29,1.321+.095*sin(j*2),-1.569,.464,.435,.09,"65a65a" if j%2 else "93b14e")
+	var vista:=MeshInstance3D.new()
+	var qm:=QuadMesh.new()
+	qm.size=Vector2(2.32,1.69)
+	vista.mesh=qm
+	vista.position=Vector3(-.665,1.915,-1.72)
+	var vm:=StandardMaterial3D.new()
+	vm.albedo_texture=preload("res://art/window_vista.png")
+	vm.albedo_color=Color(0.95,0.95,0.95)
+	vm.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	vm.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	vista.material_override=vm
+	add_child(vista)
 	for j in 3:
 		box(-1.795+j*1.132,1.926,-1.494,.076,1.736,.142,IVORY)
 	for y in [1.092,1.923,2.756]:
