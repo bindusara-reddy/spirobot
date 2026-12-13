@@ -36,3 +36,8 @@ godot --headless --path reach --quit-after 3 -- --test
 ```
 
 The bake copies the meshes and records frames 15–120 in reach/motion.json. The test moves the arm through all targets, checks the mesh imports, and exercises misses, timeout and restart. Look for PASS.
+
+## Other experiments
+
+- Open [Spirobot Lab](game/README.md) to test a separate rigid-body arm with two tension inputs. Run its checks with `godot --headless --path game --fixed-fps 120 --quit-after 1210 -- --test`.
+- [Ball grasp](spirobs_grab.blend) shows a curl, lift and release. The source includes grasp_sim.py (NumPy), grasp.json and spirobs_grasp.py.
