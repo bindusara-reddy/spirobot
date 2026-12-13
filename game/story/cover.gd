@@ -35,11 +35,14 @@ func show_page(n):
 	index=0
 	queue_redraw()
 
+func menu_items():
+	return ["Play","Chapters","Controls"] if OS.has_feature("web") else MENU
+
 func choose():
 	if page==2 or (page==1 and index==5):show_page(0)
 	elif page==1:start(index)
 	elif index==0:start(0)
-	elif index==3:get_tree().quit()
+	elif index==3 and not OS.has_feature("web"):get_tree().quit()
 	else:show_page(index)
 
 func row(i):
@@ -47,7 +50,7 @@ func row(i):
 
 func _input(e):
 	if starting:return
-	var count=[4,6,1][page]
+	var count=[menu_items().size(),6,1][page]
 	var old=index
 	if e is InputEventMouseMotion or e is InputEventMouseButton:
 		for i in count:
@@ -75,7 +78,7 @@ func _draw():
 		label(56,97,MENU[page],68)
 	if page==2:
 		for j in KEYS.size():label(56,166+j*53,KEYS[j],25,TYPE)
-	var items=MENU if page==0 else (LIST+["Back"] if page==1 else ["Back"])
+	var items=menu_items() if page==0 else (LIST+["Back"] if page==1 else ["Back"])
 	for i in items.size():
 		var r=row(i)
 		var base=r.position

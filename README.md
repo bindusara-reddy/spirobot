@@ -12,6 +12,7 @@ Play as **Arthur Vane**, a dressed-up robot with six visibly mechanical SpiRob l
 
 ## Play
 
+- **In Browser (GitHub Pages):** https://bindusara-reddy.github.io/spirobot/
 - **macOS (one click):** Double-click `Play Coil and Collar.command` (requires Godot 4.7+ in `/Applications/Godot.app`).
 - **Any desktop:** Open `game/project.godot` in Godot 4.7+ and press **F5** (or run `godot --path game`).
 
