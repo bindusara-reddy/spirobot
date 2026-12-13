@@ -109,7 +109,8 @@ func _ready():
 func _physics_process(dt):
 	var desired = Vector3(walking.x,0,walking.y).limit_length()*1.65
 	# Pick up steps briskly and brake harder when input is released.
-	var acceleration := 11.0 if desired.is_zero_approx() else 8.5
+	var braking := desired.is_zero_approx() or velocity.dot(desired) < 0.0
+	var acceleration := 16.0 if braking else 10.0
 	velocity = velocity.move_toward(desired, dt * acceleration)
 	if velocity.length_squared()>0.00001:
 		move_and_slide()

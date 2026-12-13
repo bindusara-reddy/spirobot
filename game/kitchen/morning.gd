@@ -42,9 +42,13 @@ var policy_calls = 0
 var shadow=MeshInstance3D.new()
 var camera_ready := false
 var camera_center := Vector3.ZERO
+var tracked_player := Vector3.ZERO
+var applied_wide_view := false
 var wide_view := false
 const READY_GRIP = Color("a8edb0")
 const LEVER_TOP = Vector3(.619, 1.5, .472)
+const MUG_SNAP_RADIUS := .34
+const MUG_REACH := 1.52
 var sfx = preload("res://story/foley.gd").new()
 var chores = preload("res://story/chores.gd").new()
 var chapter = 0
@@ -338,6 +342,19 @@ func draw_grip(state: int, point: Vector3):
 	if state == 1:
 		text_at(pixel.x + 22, pixel.y + 6, "Move closer", 18, GOLD)
 
+func mug_on_destination() -> bool:
+	var error: Vector3 = room.mug.position - goal()
+	return Vector2(error.x, error.z).length() < MUG_SNAP_RADIUS and absf(error.y) < .28
+
+func mug_destination(raw: Vector3, origin: Vector3) -> Vector3:
+	var dock: Vector3 = goal()
+	var pixel = cam.unproject_position(dock + Vector3.UP * .08)
+	var pointer_distance = pixel.distance_to(cursor)
+	var reach_weight = 1.0 - smoothstep(MUG_REACH - .25, MUG_REACH, origin.distance_to(dock))
+	var pointer_weight = 1.0 - smoothstep(30.0, 68.0, pointer_distance)
+	var height_weight = 1.0 - smoothstep(.1, .2, absf(offset_y))
+	return raw.lerp(dock + Vector3.UP * .09, reach_weight * pointer_weight * height_weight)
+
 func goal():
 	if stage==0: return room.pad
 	if stage==1: return Vector3(.555,1.27,.47)
@@ -366,14 +383,14 @@ func release():
 		stream.hide()
 		return
 	if stage in [0,4]:
-		room.mug.rotation.z = 0
+		room.mug.rotation = Vector3.ZERO
 		if stage==4 and fill<.7:
 			room.mug.position = room.pad+Vector3.UP*.03
 			stage = 3
 			room.coffee.show()
 			notice("Too much spilled. Top it up.")
 			return
-		if Vector2(room.mug.position.x-goal().x,room.mug.position.z-goal().z).length()<.36:
+		if mug_on_destination():
 			if stage==4 and not actor.worn.hat:
 				room.mug.position = room.tray+Vector3.UP*.03
 				notice("Tab to put your hat back on")
@@ -470,19 +487,26 @@ func play(dt,pressed,tuck):
 				var aim=ray+dir*((height-ray.y)/minf(-.01,dir.y))
 				var lateral=Vector2(aim.x-origin.x,aim.z-origin.z).limit_length(1.35)
 				destination=Vector3(origin.x+lateral.x,height,origin.z+lateral.y)
-				if cursor.distance_to(cam.unproject_position(room.tray))<69 and origin.distance_to(room.tray)<1.59:
-					destination=room.tray+Vector3.UP*.139
-			# A spring carries momentum through the wrist. Rushing a full cup spills it.
+			if stage in [0, 4]:
+				destination = mug_destination(destination, origin)
+			# Dampen near a landing so the mug settles before release.
+			var prop = item()
+			var steady = Input.is_key_pressed(KEY_SHIFT)
+			var damping := 21.0 if steady else 14.0
+			if stage in [0, 4] and destination.distance_to(goal()) < .26:
+				damping = 21.0
 			var steps = maxi(1,ceili(dt*120))
-			var h = dt/steps
+			var step_time = dt / steps
 			for step in steps:
-				momentum += ((destination-item().position)*92.0-momentum*13.0)*h
-				item().position += momentum*h
+				momentum += ((destination - prop.position) * 113.0 - momentum * damping) * step_time
+				prop.position += momentum * step_time
 			x = item().position.x
 			y = item().position.y
 			if stage!=3:
-				room.mug.rotation.z = clampf(-momentum.x*.157,-.75,.75)
-				if stage==4 and abs(momentum.x)>3.45:
+				room.mug.rotation.z = clampf(-momentum.x * .13, -.62, .62)
+				room.mug.rotation.x = clampf(momentum.z * .13, -.62, .62)
+				var horizontal_speed = Vector2(momentum.x, momentum.z).length()
+				if stage == 4 and horizontal_speed > 3.85 and not mug_on_destination():
 					spills += 1
 					suspicion += 9
 					alarm = 3
@@ -596,8 +620,6 @@ func _physics_process(dt):
 	cursor = get_global_mouse_position()
 	var sample=replay.sample(self,dt) if replay else []
 	var focus = chores.focus() if chapter else item().position
-	var dropping = chores.drop_zone() if chapter else goal()
-	acting.update(dt,cam,cursor if started else cam.unproject_position(focus),focus if not holding else dropping,watched)
 	var input_direction = Vector2(
 		movement_key(KEY_D, KEY_RIGHT) - movement_key(KEY_A, KEY_LEFT),
 		movement_key(KEY_S, KEY_DOWN) - movement_key(KEY_W, KEY_UP)
@@ -617,7 +639,10 @@ func _physics_process(dt):
 			foot_motion=((cursor-foot_start)/136.).limit_length()
 			walk=screen_right * foot_motion.x + screen_down * foot_motion.y
 	if walk or pressed: started = true
-	actor.walking = walk*(.34 if Input.is_key_pressed(KEY_SHIFT) or tuck else 1.)
+	var precision_walk = Input.is_key_pressed(KEY_SHIFT) or tuck
+	actor.walking = walk * (.34 if precision_walk else 1.)
+	var concentrating = not chapter and (holding or pressed and kitchen_grip_state() == 2) and not tuck
+	acting.update(dt,cam,cursor if started else cam.unproject_position(focus),focus,watched,concentrating)
 	if not chapter:
 		room.update(self,dt)
 	if chapter==2:
@@ -671,17 +696,25 @@ func frame_view(dt):
 	var height := 2.03
 	var focus: Vector3 = chores.focus() if chapter else item().position
 	if not chapter:
-		if stage in [1, 2, 3]:
-			angle = .57
-			height = 2.07
-		elif stage == 4:
-			angle = -.12
+		height = 2.14
 	if holding and not chapter and stage != 1:
 		focus = goal()
 	elif holding and chapter:
 		focus = chores.drop_zone()
 
-	var player_center = player + Vector3.UP * 1.03
+	# Let the body move within the frame before panning. Hold a settled shot while the hand works.
+	if not camera_ready:
+		tracked_player = Vector3(player.x, 0.0, player.z)
+	var floor_position = Vector3(player.x, 0.0, player.z)
+	var tracking_error = floor_position - tracked_player
+	var tracking_radius := .21 if holding else .15
+	tracked_player = floor_position - tracking_error.limit_length(tracking_radius)
+	var moved = tracking_error.length() > tracking_radius + .001
+	if holding and camera_ready and not moved and applied_wide_view == wide_view:
+		return
+	applied_wide_view = wide_view
+
+	var player_center = tracked_player + Vector3.UP * 1.03
 	var separation = Vector2(focus.x - player.x, focus.z - player.z).length()
 	var task_weight = 1.0 - smoothstep(1.4, 4.0, separation)
 	var look_ahead: Vector3 = actor.velocity.limit_length(1.65) * .24
@@ -815,12 +848,16 @@ func _draw():
 		return
 	var look = "Watching!" if watched else ("Heads up!" if fmod(clock,9.5)>5 else "Distracted")
 	mission("Morning Coffee",TASKS[stage],look)
-	if stage==0:
-		var at=cam.unproject_position(room.pad+Vector3.UP*.023)
-		draw_set_transform(at,0,Vector2(1,.41))
-		draw_arc(Vector2.ZERO,52+4*sin(acting.timer*5),0,TAU,54,GOLD,5,true)
+	if stage == 0 or (stage == 4 and holding):
+		var dock = cam.unproject_position(goal() + Vector3.UP * .023)
+		var can_release = holding and mug_on_destination()
+		draw_set_transform(dock, 0.0, Vector2(1.0, .41))
+		draw_arc(Vector2.ZERO, 44.0, 0.0, TAU, 54, INK, 8.0, true)
+		draw_arc(Vector2.ZERO, 44.0, 0.0, TAU, 54, READY_GRIP if can_release else GOLD, 4.0, true)
 		draw_set_transform(Vector2.ZERO)
-	var help = ["Grab the orange mug. Set it on the green coaster.","Pull down on the gold lever.","Brewing…","Hold the pot over the cup   %d%%"%int(fill*100),"Walk right with the cup and serve it on the tray."][stage]
+		if can_release:
+			ink(dock.x - 29.0, dock.y + 43.0, "Release", 20, READY_GRIP)
+	var help = ["Walk the mug to the coaster. Release when the ring turns green.","Pull down on the gold lever.","Brewing…","Hold the pot over the cup   %d%%"%int(fill*100),"Hold Shift to steady the cup. Release when the tray ring turns green."][stage]
 	if not started:
 		help = "WASD / Arrows   Walk     Hold click / E   Grab     C   Wide view     T   Footwork"
 	hint_line(warning if warning_time>0 else help)
@@ -902,6 +939,21 @@ func run_checks():
 	actor.drop("hat")
 	play(.2,false,false)
 	assert(lost)
+	# The same check drives the release cue and the actual landing.
+	room.mug.position = room.pad + Vector3.UP * .1
+	assert(mug_on_destination())
+	room.mug.position.y += .45
+	assert(not mug_on_destination())
+	frame_view(.016)
+	holding = true
+	var grab_camera = cam.transform
+	room.mug.position.x += .5
+	frame_view(.016)
+	assert(cam.transform.is_equal_approx(grab_camera))
+	actor.position.x += .5
+	frame_view(.016)
+	assert(not cam.transform.is_equal_approx(grab_camera))
+	print("PASS: settled grab camera and height-aware release")
 	print("PASS: clatter, coaster, lever, brew, pour, delivery, gaze penalty (%.1f vs %.1f), suspicion loss" % [away_susp, facing_susp])
 	get_tree().quit()
 

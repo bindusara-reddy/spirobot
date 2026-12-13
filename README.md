@@ -18,4 +18,4 @@ Parametric 3-cable conical SpiRob ([`cad/`](cad/)) wrapping and bouncing a ball 
 
 Open [`game/project.godot`](game/project.godot) in Godot 4.7+ (or double-click `Play Bot Next Door.command` on macOS).
 
-**Controls:** `WASD` / arrow keys walk relative to the camera · hold `Click` / `E` to grab · `Q` / right-click swap hand · `Scroll` / `R` / `F` height · `Shift` slow · `Space` act normal · `Tab` hat · `C` toggle wide view · `T` footwork · `Esc` chapters
+**Controls:** `WASD` / arrow keys walk relative to the camera · hold `Click` / `E` to grab · `Q` / right-click swap hand · `Scroll` / `R` / `F` height · `Shift` slow and steady the mug in Morning Coffee · `Space` act normal · `Tab` hat · `C` toggle wide view · `T` footwork · `Esc` chapters

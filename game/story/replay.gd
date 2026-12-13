@@ -16,11 +16,14 @@ func sample(g,dt):
 	var r=g.room
 	match g.stage:
 		0:
-			down=time>.6 and time<2.01
-			var t=smoothstep(.72,1.64,time)
+			down = time > .6 and time < 2.45
+			if down and time > .76 and g.actor.position.x < -.97:
+				move.x = .55
+			var t = smoothstep(.77, 1.82, time)
 			pos=Vector3(-1.477,1.09,.34).lerp(r.pad+Vector3.UP*.174,t)+Vector3.UP*.31*sin(t*PI)
 		1:
-			if g.actor.position.x<-.61: move.x=1
+			if g.actor.position.x < .16: move.x = .9
+			if g.actor.position.z > 1.04: move.y = -.31
 			down=time>1.23
 			pos=Vector3(.619,1.50-.34*smoothstep(1.32,1.78,time),.472)
 		2: pos=r.pot.position+Vector3.UP*.19

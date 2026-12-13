@@ -26,7 +26,7 @@ func setup(body):
 			F.make(shoe,Vector3(0,.096,.028+j*.031),Vector3(.095,.019,.015),"f6cc81")
 	eyes = [avatar.get_node("EyeL"),avatar.get_node("EyeR")]
 
-func update(dt,camera,pointer,focus,watching):
+func update(dt,camera,pointer,focus,watching,concentrating = false):
 	timer += dt
 	var speed = avatar.velocity.length()
 	beat += speed*dt*7
@@ -60,4 +60,9 @@ func update(dt,camera,pointer,focus,watching):
 		var base_yaw := PI if cos(facing_yaw) < 0.0 else 0.0
 		var strafe_sign := -1.0 if cos(facing_yaw) < 0.0 else 1.0
 		target_yaw = base_yaw + clampf(move_xz.x * 0.32 * strafe_sign + offset.x * 0.22, -0.68, 0.68)
-	avatar.rotation.y = lerp_angle(avatar.rotation.y, target_yaw, dt * 6.0)
+	if concentrating and speed < .52:
+		var to_task: Vector3 = focus - avatar.global_position
+		if Vector2(to_task.x, to_task.z).length_squared() > .07:
+			facing_yaw = atan2(to_task.x, to_task.z)
+			target_yaw = facing_yaw
+	avatar.rotation.y = lerp_angle(avatar.rotation.y, target_yaw, 1.0 - exp(-dt * 9.0))
