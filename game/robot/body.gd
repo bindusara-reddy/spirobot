@@ -55,25 +55,36 @@ func _ready():
 	collision_mask = 1
 	F.collider(self,Vector3(0,1,0),Vector3(.46,.65,.32))
 	F.make(self,Vector3(0,1,0),Vector3(.42,.65,.32),"8193a4")
-	F.make(self,Vector3(0,1.52,0),Vector3(.39,.38,.39),"254255","tube")
-	for sign_x in [-1,1]:
-		var spool = F.make(self,Vector3(.1*sign_x,1,.17),Vector3(.15,.05,.15),"efd6aa","tube")
-		spool.rotation.x = PI/2
-		F.make(self,Vector3(.088*sign_x,1.55,.182),Vector3(.057,.075,.04),"89fff6")
+	F.oval(self,Vector3(0,1.57,0),Vector3(.51,.44,.46),"195566")
+	for side in [-1,1]:
+		F.oval(self,Vector3(.244*side,1.566,0),Vector3(.071,.17,.142),"ed933c")
+		F.oval(self,Vector3(.117*side,1.57,.173),Vector3(.229,.251,.186),"fffbea")
+		var eye = F.oval(self,Vector3(.117*side,1.57,.266),Vector3(.098,.134,.048),"17223c")
+		eye.name = "EyeL" if side<0 else "EyeR"
+		F.oval(eye,Vector3(-.16,.20,.44),Vector3(.27,.23,.32),"ffffff")
+		F.make(self,Vector3(.11*side,1.704,.2),Vector3(.14,.026,.041),"203048").rotation.z = -.24*side
+		F.oval(self,Vector3(.1*side,1,.175),Vector3(.16,.16,.066),"efd6aa")
+	F.oval(self,Vector3(0,1.48,.251),Vector3(.086,.056,.091),"e57d34")
 	var coat = garment("coat",Vector3(0,.99,0),Vector3(.55,.79,.44))
-	F.make(coat,Vector3.ZERO,Vector3(.56,.79,.75),"c18040","tube")
+	F.turned(coat,Vector3.ZERO,[[0,-.41],[.4,-.41],[.413,-.38],[.33,-.17],[.31,.09],[.367,.27],[.32,.34],[.19,.397],[0,.4]],"244366",.78)
+	F.turned(coat,Vector3.ZERO,[[.375,-.41],[.418,-.4],[.414,-.37]],"162b47",.78)
+	F.oval(coat,Vector3(0,.25,.226),Vector3(.3,.34,.125),"fff5d7")
 	for side in [-1,1]:
-		F.make(coat,Vector3(.093*side,.205,.3),Vector3(.12,.28,.036),"ffce83").rotation.z = -.39*side
-		F.make(coat,Vector3(.055*side,.34,.33),Vector3(.1,.07,.05),"9d233b").rotation.z = .32*side
+		F.oval(coat,Vector3(.323*side,.241,.0),Vector3(.22,.23,.25),"304d71")
+		F.make(coat,Vector3(.116*side,.209,.248),Vector3(.087,.315,.043),"507395").rotation.z = -.43*side
+		F.oval(coat,Vector3(.078*side,.335,.302),Vector3(.162,.111,.074),"cc2438").rotation.z = .39*side
 		for h in 3:
-			F.make(coat,Vector3(.066*side,.02-.13*h,.352),Vector3(.035,.035,.03),"422839")
-	var hat = garment("hat",Vector3(0,1.735,0),Vector3(.53,.16,.53))
-	F.make(hat,Vector3.ZERO,Vector3(.61,.035,.61),"612f24","tube")
-	F.make(hat,Vector3.UP*.096,Vector3(.35,.18,.44),"884329","tube")
-	F.make(hat,Vector3.UP*.043,Vector3(.44,.054,.45),"2c1f2d","tube")
-	var specs = garment("glasses",Vector3(0,1.55,.22),Vector3(.4,.16,.04))
+			F.oval(coat,Vector3(.072*side,.02-.133*h,.245+h*h*.011),Vector3(.042,.042,.032),"ffba45")
+		F.make(coat,Vector3(.23*side,-.219,.213),Vector3(.139,.052,.035),"547598").rotation.z = .18*side
+	F.oval(coat,Vector3(0,.335,.325),Vector3(.079,.076,.066),"881a38")
+	var hat = garment("hat",Vector3(0,1.78,0),Vector3(.53,.16,.53))
+	hat.rotation.z = -.125
+	F.turned(hat,Vector3.ZERO,[[0,-.02],[.316,-.02],[.385,.003],[.382,.024],[.249,.02],[.231,.167],[.2,.203],[.125,.182],[0,.19]],"9b4526",.93)
+	F.make(hat,Vector3.UP*.061,Vector3(.493,.072,.51),"342333","tube")
+	F.make(hat,Vector3(.18,.113,.175),Vector3(.052,.15,.018),"ffb627").rotation.z=-.5
+	var specs = garment("glasses",Vector3(0,1.57,.25),Vector3(.4,.16,.04))
 	for side in [-1,1]:
-		F.make(specs,Vector3(.099*side,0,0),Vector3(.095,.072,0),"20161f","ring")
+		F.make(specs,Vector3(.12*side,0,0),Vector3(.124,.104,0),"201930","ring")
 	F.make(specs,Vector3.ZERO,Vector3(.06,.022,.02),"20161f")
 	for i in 6:
 		var a = ARM.instantiate()

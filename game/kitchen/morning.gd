@@ -25,17 +25,24 @@ var testing := false
 var cursor := Vector2.ZERO
 var target := Vector3.ZERO
 var assist = []
+var acting = preload("res://kitchen/acting.gd").new()
+var momentum := Vector3.ZERO
+var previous_grip := false
+var peak := 0.
+var spills := 0
 var stream
 var curl = JSON.parse_string(FileAccess.get_file_as_string("res://kitchen/curl.json"))
 var blend_frame := 0.0
 
 func _ready():
+	add_child(acting)
+	acting.setup(actor)
 	var env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("392f34")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("ffe6da")
-	env.ambient_light_energy = .38
+	env.ambient_light_energy = .34
 	cam.environment = env
 	stream = room.box(0,0,0,.027,.28,.027,"6d3622")
 	stream.visible = false
@@ -54,7 +61,7 @@ func _ready():
 		testing = true
 		run_checks()
 	if "--photo" in OS.get_cmdline_user_args():
-		room.neighbor.rotation.x = -.7
+		room.neighbor.rotation.x = -.12
 		await get_tree().create_timer(.4).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("res://../morning.png"))
@@ -147,6 +154,13 @@ func release():
 		stream.hide()
 		return
 	if stage in [0,4]:
+		room.mug.rotation.z = 0
+		if stage==4 and fill<.7:
+			room.mug.position = room.pad+Vector3.UP*.03
+			stage = 3
+			room.coffee.show()
+			notice("Too much spilled. Top it up.")
+			return
 		if abs(room.mug.position.x-goal().x)<.24:
 			if stage==4 and not actor.worn.hat:
 				room.mug.position = room.tray+Vector3.UP*.03
@@ -169,7 +183,7 @@ func play(dt,pressed,tuck):
 	alarm = maxf(0,alarm-dt)
 	warning_time -= dt
 	watched = fmod(clock,9.5)>=6 or alarm>0
-	room.neighbor.rotation.x = move_toward(room.neighbor.rotation.x,-.08 if watched else -.82,dt*4)
+	room.neighbor.rotation.x = move_toward(room.neighbor.rotation.x,.18 if watched else -.22,dt*4)
 	if stage==2:
 		brewing += dt
 		stream.visible = true
@@ -183,10 +197,13 @@ func play(dt,pressed,tuck):
 	if stage==5:
 		actor.grasp_intent = 0
 		return
-	if pressed and not holding and stage!=2 and not tuck:
+	var grab_edge = pressed and not previous_grip
+	previous_grip = pressed
+	if grab_edge and not holding and stage!=2 and not tuck:
 		if cursor.distance_to(cam.unproject_position(item().position+Vector3.UP*(0 if stage==1 else .1)))<54:
-			if origin.distance_to(item().position)<1.14:
+			if origin.distance_to(item().position)<1.36:
 				holding = true
+				momentum = Vector3.ZERO
 				grabbed_y = cursor.y
 				offset_y = 0
 			else:
@@ -203,15 +220,32 @@ func play(dt,pressed,tuck):
 				holding = false
 				offset_y = 0
 		else:
-			var x = clampf(point.x,origin.x-.78,origin.x+.78)
+			var x = clampf(point.x,origin.x-.89,origin.x+.89)
 			var y = clampf(point.y-.1,1.03,1.68)
-			item().position = Vector3(clampf(x,-2.1,2.13),y,.31)
+			var destination = Vector3(clampf(x,-2.1,2.13),y,.31)
+			# A spring carries momentum through the wrist. Rushing a full cup spills it.
+			var steps = maxi(1,ceili(dt*120))
+			var h = dt/steps
+			for step in steps:
+				momentum += ((destination-item().position)*92.0-momentum*13.0)*h
+				item().position += momentum*h
+			x = item().position.x
+			y = item().position.y
+			if stage!=3:
+				room.mug.rotation.z = clampf(-momentum.x*.157,-.75,.75)
+				if stage==4 and abs(momentum.x)>3.45:
+					spills += 1
+					suspicion += 9
+					alarm = 3
+					momentum *= .2
+					fill = maxf(0,fill-.1)
+					notice("Coffee on the carpet! Slow down with Shift.")
 			target = item().position+Vector3(.12,.12,0)
 			if y>1.62 and actor.worn.hat:
 				actor.drop("hat")
 				noise()
 			if stage==3:
-				var pouring = abs(x-goal().x)<.2 and y>=1.30
+				var pouring = abs(x-goal().x)<.2 and y>=1.28
 				room.pot.rotation.z = move_toward(room.pot.rotation.z,1.1 if pouring else 0,dt*4)
 				stream.visible = pouring
 				stream.position = room.mug.position+Vector3(0,.33,0)
@@ -233,6 +267,7 @@ func play(dt,pressed,tuck):
 	elif alarm==0:
 		suspicion -= 4*dt
 	suspicion = clampf(suspicion,0,100)
+	peak = maxf(peak,suspicion)
 	lost = suspicion>=100
 
 func _physics_process(dt):
@@ -242,13 +277,14 @@ func _physics_process(dt):
 		queue_redraw()
 		return
 	cursor = get_global_mouse_position()
+	acting.update(dt,cam,cursor,item().position if not holding else goal(),watched)
 	var walk = Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
 	var pressed = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_E)
 	var tuck = Input.is_key_pressed(KEY_SPACE)
 	if walk or pressed: started = true
 	actor.walking = walk*(.34 if Input.is_key_pressed(KEY_SHIFT) or tuck else 1.)
 	actor.position.x = clampf(actor.position.x,-1.92,1.93)
-	actor.position.z = clampf(actor.position.z,-1.26,-.16)
+	actor.position.z = clampf(actor.position.z,1.06,2.05)
 	offset_y = clampf(offset_y+dt*(int(Input.is_key_pressed(KEY_R))-int(Input.is_key_pressed(KEY_F))),-.3,.55)
 	if started:
 		play(dt,pressed,tuck)
@@ -269,35 +305,33 @@ func panel(rect,color):
 	style.set_corner_radius_all(14)
 	draw_style_box(style,rect)
 
+func ink(x,y,s,size,col=PAPER):
+	draw_string_outline(ThemeDB.fallback_font,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,7,Color("312033"))
+	text_at(x,y,s,size,col)
+
 func _draw():
-	panel(Rect2(20,18,690,76),INK)
-	text_at(40,47,"COIL & COLLAR    /    01     MORNING COFFEE",15,GOLD)
-	text_at(40,78,"Cover blown!" if lost else TASKS[stage],24)
-	for i in 4:
-		draw_circle(Vector2(592+i*27,55),8,GOLD if stage>[0,1,3,4][i] else Color("4e6368"))
-	panel(Rect2(808,18,324,76),INK)
-	var looking = "WATCHING" if watched else ("LOOKING UP" if fmod(clock,9.5)>5 else "CROSSWORD")
-	text_at(828,46,"MRS. CRUMP   /   "+looking,15,Color("ff8f71") if watched else GOLD)
-	text_at(828,76,"Suspicion",15)
-	draw_rect(Rect2(920,65,186,9),Color("435967"))
-	draw_rect(Rect2(920,65,1.86*suspicion,9),Color("ff8050"))
-	panel(Rect2(20,611,1112,92),INK)
-	var hint = ["Drag the orange mug to the teal coaster.","Drag the gold handle down.","Brewing…  %d s"%ceil(3-brewing),"Lift the pot above the cup and hold it there.   %d%% / 75%%"%int(fill*100),"Walk right while carrying the mug. Release over the tray.","Coffee served.  Backspace to play again."][stage]
-	if lost: hint = "Mrs. Crump spotted the robot!  Backspace to retry."
-	text_at(40,647,warning if warning_time>0 and not lost else hint,20,GOLD)
-	text_at(40,681,"WASD  Move      Hold click / E  Grab      Q  Swap arm      Shift  Slow      Space  Act normal      Tab  Hat      Backspace  Reset",16)
-	if stage==5 or lost: return
+	if lost or stage==5:
+		draw_rect(Rect2(0,0,1152,720),Color(0.07,.04,.1,.62))
+		ink(322,300,"A little too human!" if lost else "Coffee, just how I like it.",40,GOLD)
+		ink(340,359,"Peak suspicion  %d%%      Spills  %d"%[peak,spills],23)
+		ink(365,436,"Backspace    /    Try again",22)
+		return
+	ink(32,49,"Morning Coffee",30,GOLD)
+	ink(32,83,TASKS[stage],21)
+	var look = "Watching!" if watched else ("Heads up!" if fmod(clock,9.5)>5 else "Distracted")
+	ink(953,48,look,22,Color("ff9567") if watched else PAPER)
+	panel(Rect2(950,60,159,14),INK)
+	panel(Rect2(954,64,maxf(6,151*suspicion/100),6),Color("ff7741") if suspicion>45 else GOLD)
+	var help = ["Grab the orange mug. Set it on the green coaster.","Pull down on the gold lever.","Brewing…","Hold the pot over the cup   %d%%"%int(fill*100),"Walk right with the cup and serve it on the tray."][stage]
+	if not started:
+		help = "WASD   Walk       Hold click   Grab       Q   Swap hands       Space   Act normal"
+	ink(32,686,warning if warning_time>0 else help,19,GOLD if warning_time>0 else PAPER)
 	if stage!=2:
-		var pt = cam.unproject_position(item().position+Vector3.UP*(0 if stage==1 else .1))
-		var to = cam.unproject_position(goal())
-		draw_arc(pt,38+2*sin(clock*5),0,TAU,64,Color.WHITE,3,true)
-		draw_arc(to,32,0,TAU,64,GOLD,4,true)
-		draw_circle(to,5,GOLD)
-		if stage!=1:
-			draw_dashed_line(pt.lerp(to,.22),pt.lerp(to,.78),PAPER,2,7,true,true)
-	var hand = cam.unproject_position(actor.arms[actor.active_arm].global_position)
-	draw_circle(hand,12,INK)
-	text_at(hand.x-5,hand.y+5,"L" if actor.active_arm==0 else "R",14,GOLD)
+		var point = goal() if holding else item().position+Vector3.UP*.17
+		var p = cam.unproject_position(point)
+		if not started or cursor.distance_to(p)<85 or holding:
+			p.y -= 32+5*sin(clock*4)
+			draw_colored_polygon(PackedVector2Array([p+Vector2(-10,-12),p+Vector2(10,-12),p]),GOLD)
 
 func click_at(p,down=true,dt=.01):
 	cursor = cam.unproject_position(p)
@@ -311,9 +345,10 @@ func run_checks():
 	assert(assist[actor.active_arm][21].global_transform.is_finite())
 	click_at(room.mug.position,false)
 	assert(alarm>0 and suspicion>=10)
+	actor.active_arm = 0
 	actor.position.x = -.65
 	click_at(room.mug.position)
-	click_at(room.pad+Vector3.UP*.2)
+	click_at(room.pad+Vector3.UP*.2,true,.65)
 	click_at(room.pad,false)
 	assert(stage==1)
 	actor.active_arm = 1
@@ -328,6 +363,7 @@ func run_checks():
 	for i in 16:
 		click_at(goal()+Vector3.UP*.1,true,.1)
 	assert(stage==4)
+	click_at(room.mug.position,false)
 	actor.active_arm = 0
 	click_at(room.mug.position)
 	assert(holding)
@@ -336,7 +372,8 @@ func run_checks():
 	assert(assist[actor.active_arm][21].global_transform.is_finite())
 	for i in 20:
 		actor.position.x += .095
-		click_at(room.tray+Vector3.UP*.21)
+		click_at(Vector3(actor.position.x-.36,1.2,.31),true,.1)
+	click_at(room.tray+Vector3.UP*.1,true,.5)
 	click_at(room.tray,false)
 	assert(stage==5 and not lost)
 	stage = 0

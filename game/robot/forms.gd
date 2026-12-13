@@ -29,3 +29,24 @@ static func collider(parent,pos,size):
 	col.position = pos
 	parent.add_child(col)
 	return col
+
+static func oval(parent,pos,size,c):
+	var n = make(parent,pos,Vector3.ONE,c)
+	n.mesh = SphereMesh.new()
+	n.scale = size
+	return n
+
+static func turned(parent,pos,profile,c,depth=1.0):
+	var st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in range(1,profile.size()):
+		for k in 32:
+			for ij in [Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,0),Vector2(1,1),Vector2(0,1)]:
+				var a = TAU*(k+ij.x)/32
+				var p = profile[j-1+int(ij.y)]
+				st.add_vertex(Vector3(cos(a)*p[0],p[1],sin(a)*p[0]*depth))
+	st.generate_normals()
+	var n = make(parent,pos,Vector3.ONE,c)
+	n.mesh = st.commit()
+	n.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return n
