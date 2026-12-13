@@ -1,53 +1,82 @@
-# Spirobot • Coil & Collar
+# Coil & Collar — SpiRobot
 
-Help Arthur Vane make coffee without revealing he is a six-limbed robot. Then sign for a parcel, scan groceries, survive the office and face an inspector. Mouse controls guide a trained arm policy through five short slapstick challenges.
+![Coil & Collar](media/cover.png)
 
-**[Play Coil & Collar](game/README.md)** · [Design](game/docs/DESIGN.md) · [Training specification](game/docs/RL.md)
+A 3D mid-century spy-comedy game built in **Godot 4.7** around a real parametric **SpiRobot** — a 22-link logarithmic-spiral cable-driven mechanism modeled in **FreeCAD**, animated in **Blender**, and controlled in-game by a **PPO reinforcement learning policy** trained with **Godot RL Agents + Stable-Baselines3**.
 
-On macOS with Godot 4.7, open **Play Coil and Collar.command**. On other desktops import game/project.godot and press F5.
+Play as **Arthur Vane**, a dressed-up robot with six visibly mechanical SpiRob limbs trying to finish everyday chores across five chapters without blowing his cover.
 
-![Morning Coffee](morning.png)
+![Morning Coffee Gameplay](media/kitchen.png)
 
-## Earlier prototype • Spiro Reach
+---
 
-Drive a 22-link spiral gripper through three timed stages. Line up the white tip with the ring and catch all 12 targets.
+## Play
 
-![Spiro Reach in Godot](reach.png)
+- **macOS (one click):** Double-click `Play Coil and Collar.command` (requires Godot 4.7+ in `/Applications/Godot.app`).
+- **Any desktop:** Open `game/project.godot` in Godot 4.7+ and press **F5** (or run `godot --path game`).
 
-### Play Spiro Reach
-
-On macOS with Godot installed in Applications, double-click **Play Spiro Reach.command**. On any desktop, import [reach/project.godot](reach/project.godot) in Godot 4.7 and press F5. Tested with Godot 4.7.2.
-
-| Key | Action |
+| Input | Action |
 | --- | --- |
-| Left / Right | Unwind / curl |
-| Shift + arrow | Fine control |
-| Space | Catch when the ring turns green |
-| R | Restart |
+| `WASD` | Walk |
+| `Hold Click` / `E` | Reach & grab |
+| `Q` / `Right Click` | Swap active mechanical arm |
+| `Scroll` / `R` / `F` | Adjust reach height |
+| `Shift` | Slow / careful pouring |
+| `Space` | Act normal (reduces suspicion) |
+| `T` | Toggle footwork |
+| `Tab` | Re-equip hat / disguise |
+| `Esc` | Chapters & pause menu |
+| `Backspace` | Restart chapter |
 
-You start with 30 seconds. Each miss costs two seconds. Clearing either of the first two stages adds ten seconds.
+---
 
-## From CAD to gameplay
+## Repo Layout
 
-[SpiRobs.FCStd](SpiRobs.FCStd) contains the parametric gripper. The FreeCAD macro exports 22 tapered links, two spools, a housing and rig metadata in millimetres. [The Blender scene](spirobs_anim.blend) animates the assembly. The game uses the actual OBJ meshes and samples the Blender curl in both directions. The tendons and cinematic camera remain in Blender. This is a kinematic game, not a load or stress simulation.
-
-![Blender curl](preview_115.png)
-
-The included [animation clip](spirobs_curl_0001-0240.mp4) shows the eight-second cycle. To rebuild, work in a copy. The authoring scripts overwrite generated files.
-
-1. Set OUT in spirobs_build.FCMacro and DIR in spirobs_animate.py to your checkout directory. Both default to ~/skunkworks/spirobot.
-2. Run the macro in FreeCAD. Run the animation script in a fresh Blender 5.3 scene. It clears the scene and saves spirobs_anim.blend.
-3. Run the following from the checkout with Blender and Godot on PATH. Skip the Blender command to use the committed game assets.
-
-```sh
-blender -b spirobs_anim.blend --python-exit-code 1 -P bake_reach.py
-godot --headless --path reach --import
-godot --headless --path reach --quit-after 3 -- --test
+```
+spirobot/
+├── Play Coil and Collar.command   # macOS launcher
+├── game/                          # Godot 4.7.2 project + trained RL Policy A
+│   ├── ai/                        # PolicyA, pure-GDScript MLP, ONNX/JSON weights, RL training env
+│   ├── art/                       # Cover art & licensed fonts
+│   ├── docs/                      # DESIGN.md & RL.md
+│   ├── kitchen/                   # Chapter 1 (Morning Coffee) & character acting
+│   ├── robot/                     # 22-link SpiRobArm, Arthur body & canonical FreeCAD OBJs (cad/)
+│   ├── story/                     # Chapters 2–5, title menu, shaders & procedural foley
+│   └── training/                  # SB3 PPO trainer, ONNX exporter & baseline evaluator
+├── cad/                           # Parametric FreeCAD macro, .FCStd, & Blender animation scenes
+└── media/                         # Cover art, gameplay shot, & Blender curl/grab clips
 ```
 
-The bake copies the meshes and records frames 15–120 in reach/motion.json. The test moves the arm through all targets, checks the mesh imports, and exercises misses, timeout and restart. Look for PASS.
+---
 
-## Other experiments
+## Reinforcement Learning (Policy A)
 
-- Open [the lab scene](game/main.tscn) to test a separate rigid-body arm with two tension inputs. Run its checks with `godot --headless --path game --fixed-fps 120 --quit-after 1810 main.tscn -- --test`.
-- [Ball grasp](spirobs_grab.blend) shows a curl, lift and release. The source includes grasp_sim.py (NumPy), grasp.json and spirobs_grasp.py.
+Arthur's mechanical arm policy (`66` root-local observations → `4` continuous actions: left/right cable tension + 2-DOF shoulder velocity at `30 Hz` over `120 Hz` Jolt 3D physics) is exported to both `game/ai/policy_a.onnx` and `game/ai/policy_a_weights.json` (zero-dependency GDScript inference, `max_abs_diff = 2.1e-7` vs ONNX Runtime).
+
+| Benchmark (16 deterministic eps) | Zero Baseline | Random Baseline | Trained Policy A |
+| --- | ---: | ---: | ---: |
+| **Stage 1 — Reach** (reward / `min_dist/L`) | `-72.46` / `0.649` | `-103.95` / `0.155` | **`+43.51`** / **`0.148`** |
+| **Stage 2 — Mug Wrap** (reward / `min_dist/L`) | `-181.47` / `0.781` | `-143.89` / `0.419` | **`+188.84`** / **`0.196`** |
+
+To retrain locally on Apple Silicon:
+```bash
+cd game/training && ./run.sh
+```
+
+---
+
+## Verify Locally
+
+```bash
+GODOT=/Applications/Godot.app/Contents/MacOS/Godot
+$GODOT --headless --path game -s res://robot/check.gd
+$GODOT --headless --path game -s res://ai/test_policy.gd
+$GODOT --headless --path game res://kitchen/morning.tscn -- --test-kitchen
+for lv in 2 3 4 5; do
+  $GODOT --headless --path game res://kitchen/morning.tscn -- --level=$lv --check-story
+done
+```
+
+## CAD & Blender Animations
+
+Parametric FreeCAD source (`cad/spirobs_build.FCMacro`, `cad/SpiRobs.FCStd`) exports the 22 tapered links, spoked spools, and housing directly into `game/robot/cad/`. Rendered clips are in `media/spirobs_curl.mp4` and `media/spirobs_grab.mp4`.

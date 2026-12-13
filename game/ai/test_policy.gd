@@ -14,7 +14,7 @@ func _run() -> void:
 	# 1. Parity check against ONNX Runtime output
 	var mlp = MlpPolicyScript.new()
 	assert(mlp.load_json("res://ai/policy_a_weights.json"), "Missing res://ai/policy_a_weights.json")
-	var vec_path := "res://training/runs/parity_vectors.json"
+	var vec_path := "res://ai/parity_vectors.json"
 	if FileAccess.file_exists(vec_path):
 		var v = JSON.parse_string(FileAccess.get_file_as_string(vec_path))
 		var max_diff := 0.0

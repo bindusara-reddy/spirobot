@@ -1,5 +1,13 @@
 .godot/
+.venv/
+__pycache__/
+*.pyc
 *.blend[0-9]*
 *.FCBak
 .DS_Store
-preview_110.png
+swarm/
+game/training/runs/
+preview_*.png
+chapter*.png
+morning.png
+cover_view.png

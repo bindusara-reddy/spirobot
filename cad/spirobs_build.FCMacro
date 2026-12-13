@@ -14,7 +14,9 @@ RATIO  = 0.62        # link pitch / width (self-similar)
 GAP    = 0.36        # gap fraction of pitch between links
 WEB    = 0.12        # hinge web width fraction
 HOLE_X = 0.36        # cable hole offset fraction of width
-OUT    = os.path.expanduser("~/skunkworks/spirobot")
+ROOT   = os.path.abspath(os.path.join(os.path.dirname(__file__), "..")) if "__file__" in globals() else os.path.expanduser("~/skunkworks/spirobot")
+CAD_DIR = os.path.join(ROOT, "cad")
+OUT    = os.path.join(ROOT, "game", "robot", "cad")
 # -------------------------------------------------
 
 q  = math.exp(-B * DTHETA)
@@ -118,7 +120,7 @@ try:
 except Exception as e:
     print("view:", e)
 
-doc.saveAs(os.path.join(OUT, "SpiRobs.FCStd"))
+doc.saveAs(os.path.join(CAD_DIR, "SpiRobs.FCStd"))
 for o in links + [bo] + spools:
     m = MeshPart.meshFromShape(Shape=o.Shape, LinearDeflection=0.06, AngularDeflection=0.2)
     m.write(os.path.join(OUT, o.Name + ".obj"))

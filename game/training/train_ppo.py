@@ -181,7 +181,7 @@ def main():
     assert ckpt is not None, "At least one stage must have > 0 timesteps"
     onnx_path = os.path.join(GAME_DIR, "ai", "policy_a.onnx")
     json_path = os.path.join(GAME_DIR, "ai", "policy_a_weights.json")
-    check_path = os.path.join(RUNS_DIR, "parity_vectors.json")
+    check_path = os.path.join(GAME_DIR, "ai", "parity_vectors.json")
     export_model(ckpt, onnx_path, json_path, check_path)
 
 

@@ -3,7 +3,10 @@
 import bpy, os, json, math
 from mathutils import Matrix, Vector
 
-DIR = os.path.expanduser("~/skunkworks/spirobot")
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..")) if "__file__" in globals() else os.path.expanduser("~/skunkworks/spirobot")
+CAD_DIR = os.path.join(ROOT, "cad")
+DIR = os.path.join(ROOT, "game", "robot", "cad")
+MEDIA_DIR = os.path.join(ROOT, "media")
 S = 0.01                      # mm -> scene units
 FPS, END = 30, 240
 rig = json.load(open(os.path.join(DIR, "rig.json")))
@@ -256,7 +259,7 @@ for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
     except TypeError:
         pass
 scn.render.resolution_x, scn.render.resolution_y = 1280, 720
-scn.render.filepath = os.path.join(DIR, "spirobs_curl_")
+scn.render.filepath = os.path.join(MEDIA_DIR, "spirobs_curl_")
 try:
     scn.render.image_settings.media_type = "VIDEO"      # Blender 5.x
 except Exception:
@@ -271,7 +274,7 @@ except Exception:
     pass
 
 scn.frame_set(1)
-bpy.ops.wm.save_as_mainfile(filepath=os.path.join(DIR, "spirobs_anim.blend"))
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(CAD_DIR, "spirobs_anim.blend"))
 print("SpiRobs animation ready:", N, "links,", END, "frames")
 
 def preview(frames=(1, 60, 115, 190)):
