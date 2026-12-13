@@ -13,7 +13,7 @@ var clipboard
 var lamp
 var visitor
 var scene_id
-var empty
+var shop
 
 func b(x,y,z,w,h,d,c):
 	return F.make(self,Vector3(x,y,z),Vector3(w,h,d),c)
@@ -44,45 +44,11 @@ func build(id):
 	scene_id=id
 	var wall = ["","e6b267","80bfc1","95bcd8","c397a1"][id]
 	var accent = ["",PINE,"9b3238","395696","634669"][id]
-	b(0,1.7,-1.9,10,5,.12,wall)
-	for j in 27:
-		b(-4+j*.31,1.95,-1.81,.051,3.8,.02,"f6d29e" if id%2 else "bfdee2")
-	b(0,.51,-1.73,9,1.03,.12,accent)
-	b(0,1.04,-1.68,9,.095,.18,PAPER)
-	for side in [-1,1]:
-		b(side*3.22,1.75,.2,.14,4.4,6.1,wall)
-		b(side*3.17,.5,.2,.12,1,6.1,accent)
-		b(side*3.13,1,.2,.16,.065,6.1,PAPER)
-	for j in 18:
-		b(0,-.063,-2+j*.34,11,.12,.338,["b97646","d8985e","bf8053"][j%3] if id%2 else ("96a1b7" if j%2 else "c7cfe1"))
-	b(0,.009,1.69,4.94,.02,.88,accent)
-	b(0,.022,1.69,4.82,.01,.77,GOLD)
-	b(0,.033,1.69,4.76,.01,.723,accent)
-	for i in 14:
-		b(-2.18+i*.335,.04,1.69,.116,.01,.116,"f9cb84").rotation.y=PI/4
 	var ground=StaticBody3D.new()
 	add_child(ground)
-	F.collider(ground,Vector3(0,-.04,0),Vector3(8,.08,7))
-	# A visit through a recessed doorway, framed by two fluted jambs.
-	var x=1.48
-	b(x,1.33,-1.48,1.56,2.67,.22,WOOD)
-	b(x,1.32,-1.343,1.38,2.5,.065,"77bde9" if id==1 else "433150")
-	for s in [-1,1]:
-		b(x+.76*s,1.35,-1.31,.13,2.7,.19,PAPER)
-	b(x,2.68,-1.33,1.74,.18,.34,PAPER)
-	if id==1:
-		for j in 6:
-			o(1+j*.21,1.04,-1.27,.48,1+.29*sin(j*2),.17,"79a353")
-	# Walnut countertop with bevel strips, brass tacks and recessed paneling.
-	b(0,.82,.17,5,.142,.64,WOOD)
-	b(0,.899,.17,5.03,.049,.665,"efb772")
-	b(0,.807,.491,5,.023,.026,GOLD)
-	for j in 5:
-		var px=-1.97+j*.986
-		b(px,.38,.18,.946,.76,.55,accent)
-		b(px,.373,.469,.82,.56,.039,"58344a" if id%2 else NAVY)
-		b(px,.373,.492,.76,.506,.027,accent)
-		o(px,.634,.53,.07,.064,.058,GOLD)
+	F.collider(ground,Vector3(0,-.06,1.5),Vector3(12,.12,11))
+	if id!=2:
+		backdrop(id,wall,accent)
 	customer=node(1.52,0,-.76)
 	var uniform=["","3862ae","9b3238","582f66","414359"][id]
 	F.turned(customer,Vector3(0,1.32,0),[[.35,-.61],[.41,-.22],[.397,.046],[.3,.19],[.14,.24]],uniform,.72)
@@ -92,6 +58,9 @@ func build(id):
 	var skin=["","ae5d37","f7b17b","e99353","ffc398"][id]
 	F.oval(visitor,Vector3.ZERO,Vector3(.57,.659,.535),skin)
 	for side in [-1,1]:
+		F.make(customer,Vector3(.168*side,.449,0),Vector3(.226,.852,.174),NAVY,"tube")
+		F.oval(customer,Vector3(.168*side,.087,.073),Vector3(.246,.176,.4),"35283c")
+		F.oval(customer,Vector3(.397*side,1.287,.05),Vector3(.195,.412,.208),uniform).rotation.z=.216*side
 		F.oval(visitor,Vector3(side*.272,-.022,0),Vector3(.107,.144,.093),skin)
 		F.oval(visitor,Vector3(side*.106,.052,.22),Vector3(.178,.162,.098),PAPER)
 		F.oval(visitor,Vector3(side*.095,.038,.273),Vector3(.057,.088,.031),NAVY)
@@ -116,6 +85,7 @@ func build(id):
 		3: office()
 		4: inspection()
 	cat=node(1,.09,1.95)
+	cat.visible=id in [1,4]
 	F.oval(cat,Vector3(0,.098,0),Vector3(.53,.292,.236),"ee8336")
 	F.oval(cat,Vector3(-.23,.22,0),Vector3(.31,.284,.264),"ff9735")
 	for side in [-1,1]:
@@ -149,12 +119,6 @@ func porch():
 	b(-1.894,.931,.3,.67,.024,.4,GOLD)
 
 func market():
-	b(-.99,1.454,-1.167,3.229,1.929,.286,PINE)
-	title("FRESH   &   LOCAL",-.99,2.228,-.921,.237,PAPER)
-	for row in 3:
-		b(-.99,.957+row*.369,-.835,3.19,.069,.473,WOOD)
-		for j in 10:
-			o(-2.41+j*.312,1.129+row*.369,-.802,.272,.252,.267,[RED,GOLD,"82b434"][(j+row*3)%3])
 	var fruit=prop("orange",-1.71,1.073,.28)
 	F.oval(fruit,Vector3.ZERO,Vector3.ONE*.29,"ff760a")
 	F.oval(fruit,Vector3(.058,.141,0),Vector3(.157,.032,.072),PINE).rotation.z=.429
@@ -166,18 +130,21 @@ func market():
 	F.make(eggs,Vector3.ZERO,Vector3(.54,.15,.254),"c1c193")
 	for i in 3:
 		F.oval(eggs,Vector3(-.172+i*.172,.079,0),Vector3(.148,.187,.151),PAPER)
-	b(.419,.983,.28,.569,.112,.398,NAVY)
-	lamp=b(.419,1.049,.28,.461,.035,.28,RED)
-	b(1.56,.962,.272,1.002,.077,.376,RED)
+	b(1.369,1.015,-.514,.572,.082,.59,NAVY)
+	lamp=b(1.369,1.066,-.514,.472,.027,.42,RED)
+	b(2.816,.962,-.436,1.002,.077,.376,RED)
 	for j in 12:
-		b(1.081+j*.087,1.05,.492,.037,.22,.025,RED)
-	b(1.555,1.16,.487,1.022,.042,.043,RED)
+		b(2.337+j*.087,1.05,-.216,.037,.22,.025,RED)
+	b(2.811,1.16,-.221,1.022,.042,.043,RED)
+	shop=preload("res://story/shop.gd").new()
+	add_child(shop)
+	shop.build(self)
 
 func office():
 	b(-.97,1.577,-1.113,2.918,1.683,.105,NAVY)
 	for j in 14:
 		b(-.97,.87+j*.109,-1.01,2.861,.07,.102,"b6d3ee")
-	title("EMPLOYEE  OF  THE  MONTH",-.97,2.3,-.841,.136,NAVY)
+	title("VANE   &   SONS",-.97,2.02,-.841,.136,NAVY)
 	for j in 3:
 		b(-1.29,.94+j*.036,.32,.714,.03,.341,PAPER).rotation.y=j*.062
 	var staple=prop("stapler",-1.29,1.273,.31)
@@ -213,3 +180,92 @@ func inspection():
 	var hand=prop("hand",1.79,1.297,.285)
 	F.oval(hand,Vector3.ZERO,Vector3(.211,.252,.23),"ffbe85")
 	F.make(hand,Vector3(0,-.051,-.429),Vector3(.167,.198,.814),NAVY)
+
+func table(x,z,width,depth,height,col):
+	b(x,height-.051,z,width,.102,depth,col)
+	for s in [-1,1]:
+		for k in [-1,1]:
+			b(x+(width/2-.1)*s,height/2-.05,z+(depth/2-.09)*k,.107,height-.1,.116,WOOD).rotation.z=s*.058
+
+func backdrop(id,wall,accent):
+	b(0,-.116,1,14,.174,11,"683b34")
+	for i in 24:
+		b(0,-.042,-2.68+i*.325,13,.081,.323,["b97646","d8985e","bf8053"][i%3] if id!=3 else "9fadc1")
+	for s in [-1,1]:
+		b(3.97*s,1.95,1,.125,4.5,8,wall)
+		b(3.86*s,.526,1,.113,1.074,8,accent)
+		b(3.782*s,1.064,1,.125,.09,8,PAPER)
+	if id==1:
+		# Porch with open garden on the right, parcel bench and a narrow hall table.
+		b(-1.931,1.79,-1.566,4.15,3.62,.164,wall)
+		for i in 13:
+			b(-1.976,.259*i,-1.45,4.11,.041,.046,"f6cf91")
+		b(1.99,1.81,-3.,4.192,4.52,.08,"80c4de")
+		for i in 11:
+			o(.27+i*.35,.616,-2.49,.881,1.496+.752*sin(i),.75,"5a9841" if i%2 else "78b95f")
+		for i in 12:
+			b(.253+i*.31,.511,-1.751,.193,1.099,.142,PAPER)
+		b(2,.83,-1.69,3.72,.137,.116,PAPER)
+		for x in [.098,3.544]:
+			b(x,1.679,-1.341,.207,3.453,.244,PAPER)
+			b(x,1.688,-1.134,.118,3.37,.15,WOOD)
+		b(1.84,2.866,-1.233,3.667,.22,.245,WOOD)
+		for j in 3:
+			F.make(self,Vector3(-1.32,.009+j*.013,1.393),Vector3(1.737-j*.118,.02,1.737-j*.118),[PINE,GOLD,"2c7363"][j],"tube").scale.z=.536
+		table(-1.12,.224,2.331,.62,.922,WOOD)
+		table(1.254,.065,1.516,.704,.927,PINE)
+		for k in 3:
+			var x=2.57+k*.394
+			F.make(self,Vector3(x,.278,-.427),Vector3(.417,.566,.288),"bf5630","tube")
+			for j in 7:
+				o(x+.131*cos(j),.756+.228*sin(j*6.9),-.41+.181*sin(j),.149,.671,.132,PINE).rotation.z=sin(j)*.786
+		# Brass doorknob plate reaches the actual door.
+		b(-1.368,1.14,-.435,.143,.133,1.238,WOOD)
+	elif id==3:
+		b(0,1.831,-2.18,8.21,4.33,.172,wall)
+		for j in 9:
+			b(-3.829+j*.909,1.46,-1.915,.108,3.036,.188,"6980a1")
+		table(-1.15,.206,1.694,.803,.914,"efb772")
+		b(-1.68,.396,.143,.532,.782,.741,NAVY)
+		for j in 3:
+			b(-1.69,.16+j*.245,.53,.498,.218,.046,"557297")
+			b(-1.69,.17+j*.245,.563,.16,.034,.036,PAPER)
+		b(.21,.468,.171,.515,.927,.486,"cadeed")
+		table(1.796,.012,1.931,.878,.928,"974a2b")
+		b(2.489,1.399,.032,.84,.535,.088,"162135")
+		b(2.489,1.404,.092,.774,.46,.04,"60a9c8")
+		b(2.489,1.104,.028,.092,.387,.108,NAVY)
+		for j in 8:
+			b(2.451,.954+j*.029,.376,.59,.023,.353,PAPER).rotation.y=sin(j*4)*.148
+		b(1.694,1.754,-1.805,1.9,1.344,.072,"a7734f")
+		for j in 7:
+			b(1.005+j%4*.438,1.486+floori(j/4.)*.509,-1.736,.316,.419,.021,[PAPER,GOLD,"a5cacc"][j%3]).rotation.z=sin(j*2)*.25
+		for j in 6:
+			b(-2.852+j*1.169,3.04,-.536,1.139,.09,2.287,"d4dddf")
+		for j in 4:
+			b(-2.733,.643+j*.243,-.954,.623,.217,.642,"8496af")
+			o(-2.733,.67+j*.243,-.616,.126,.035,.043,NAVY)
+	else:
+		b(0,1.722,-2.22,8,4.1,.163,"507777")
+		for k in 30:
+			b(-4+.277*k,1.694,-2.124,.049,3.538,.008,"618688")
+		b(0,.522,-2.078,8.2,1.082,.157,WOOD)
+		b(0,1.076,-1.924,8.3,.128,.244,PAPER)
+		for j in 3:
+			b(.712,.012+j*.011,1.513,4.571-j*.119,.02,1.621-j*.131,["724263","f8bf81","963d47"][j])
+		for side in [-1,1]:
+			b(1.546+.771*side,1.146,-1.019,.279,.799,.977,"9e3849")
+		b(1.546,1.314,-1.542,1.768,1.431,.351,"bc4355")
+		b(1.546,.748,-1.029,1.724,.404,1.069,"b3464c")
+		b(-1.627,.45,.143,.997,.921,.583,WOOD)
+		table(.744,.181,2.97,.708,.922,"b97646")
+		table(-.831,.224,.551,.562,.922,"b97646")
+		for x in [-3.091,2.929]:
+			b(x,1.186,-1.446,.071,2.399,.072,GOLD)
+			F.make(self,Vector3(x,2.292,-1.446),Vector3(.434,.471,.816),"ffc858","tube")
+			F.make(self,Vector3(x,.068,-1.446),Vector3(.25,.138,.516),WOOD,"tube")
+		b(.027,1.933,-2.011,.981,1.123,.1,GOLD)
+		b(.027,1.933,-1.932,.874,1.018,.068,"5d3449")
+		o(.027,1.968,-1.851,.57,.57,.046,"e6984a")
+		for x in [-.089,.145]: o(x,2.025,-1.807,.117,.093,.032,PAPER)
+

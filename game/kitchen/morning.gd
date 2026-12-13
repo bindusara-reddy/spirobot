@@ -24,7 +24,22 @@ var lost := false
 var testing := false
 var cursor := Vector2.ZERO
 var target := Vector3.ZERO
-var assist = []
+var skins = []
+var arms_target = [Vector3.ZERO,Vector3.ZERO]
+var hand_speed = [Vector3.ZERO,Vector3.ZERO]
+var ankle_mode = false
+var step_side = -1
+var foot_start = Vector2.ZERO
+var foot_motion = Vector2.ZERO
+var lean = Vector2.ZERO
+var angular = Vector2.ZERO
+var kick = 0.
+var wobble = 0.
+var trip_cd = 0.
+var hold_time = 0.
+var input_pose = 0.
+var policy_calls = 0
+var camera_ready=false
 var sfx = preload("res://story/foley.gd").new()
 var chores = preload("res://story/chores.gd").new()
 var chapter = 0
@@ -59,7 +74,11 @@ func _ready():
 		add_child(room)
 		room.build(chapter)
 		chores.init(self,room,chapter)
-		if chapter==3: actor.position.x=-1.09
+		if chapter==2:
+			actor.position=Vector3(-1.28,0,.62)
+			actor.active_arm=0
+			cam.fov=57
+		if chapter==3: actor.position.x=-2.02
 	if FileAccess.file_exists("res://ai/policy_a_weights.json"):
 		policy = load("res://ai/policy_a.gd").new()
 		add_child(policy)
@@ -72,20 +91,18 @@ func _ready():
 	env.ambient_light_color = Color("ffe6da")
 	env.ambient_light_energy = .34
 	cam.environment = env
+	preload("res://story/lighting.gd").setup(self)
 	if not chapter:
 		stream = room.box(0,0,0,.027,.28,.027,"6d3622")
 		stream.visible = false
-	# In manual mode fit a curved sleeve of CAD segments to the player's reach.
-	# Keep the physical chains for leg dynamics and policy training.
-	for i in 2:
-		var visuals = []
-		for link in actor.arms[i].links:
-			var source = link.get_child(1)
-			var part = source.duplicate()
-			source.hide()
-			add_child(part)
-			visuals.append(part)
-		assist.append(visuals)
+	for i in 6:
+		var skin = preload("res://robot/mechanism.gd").new()
+		skin.arm = actor.arms[i]
+		skin.subdivisions = 2
+		skin.radius_scale = .56 if i<2 else .65
+		add_child(skin)
+		skins.append(skin)
+		if i<2: arms_target[i]=actor.arms[i].global_position+Vector3.DOWN*.59
 	if "--test-kitchen" in OS.get_cmdline_user_args():
 		testing = true
 		run_checks()
@@ -107,8 +124,12 @@ func sleeve(i, end):
 	if side.length_squared()<.01:
 		side = Vector3.RIGHT
 	side = side.normalized()
-	var bow = side*(.14 if i else -.14)+Vector3.DOWN*.19
-	var last = origin
+	var bow = Vector3(.14 if i else -.14,-.19,.074)
+	var spine = PackedVector3Array([origin])
+	var reach = started and actor.active_arm==i
+	var coiling = not reach or Input.is_key_pressed(KEY_SPACE)
+	var sign_x = -1 if i==0 else 1
+	var swing = sin(acting.timer*2.1+i*PI+.39)
 	# Retarget the last twelve links of the Blender curl around a carried handle.
 	var pose = curl[int(blend_frame)] if actor.active_arm==i else curl[0]
 	var grip = blend_frame/105.0 if actor.active_arm==i else 0.0
@@ -127,16 +148,19 @@ func sleeve(i, end):
 			var blend = minf(t/.745,1)
 			var wrapped = origin+v*blend+bow*sin(PI*blend)+offsets[j]
 			p = p.lerp(wrapped,grip)
-		var z = (p-last).normalized()
-		var x = z.cross(Vector3.FORWARD)
-		if x.length_squared()<.001:
-			x = z.cross(Vector3.UP)
-		x = x.normalized()
-		var sc = .0045
-		var sz = p.distance_to(last)/(24.8*pow(.8911952581,j))
-		var basis = Basis(x*sc,z.cross(x)*sc,z*sz)
-		assist[i][j].transform = Transform3D(basis,last-z*sz*209.850888*(1-pow(.8911952581,j)))
-		last = p
+		if coiling:
+			var f = (j+1)/22.
+			var theta = maxf(0,f-.43)*8.8
+			var magnitude = (.159+.04*swing)*(1.-maxf(0,f-.65)*1.5)
+			var xx = sign_x*(.223*sin(f*PI)+.066*swing*f + magnitude*(1.-cos(theta)))
+			var yy = -minf(.57,f*1.22)+sin(theta)*-.129+swing*.067*f
+			p = origin + Vector3(xx,yy,.131*f+sin(f*PI)*.093) - actor.velocity*(f*.103)
+		elif policy and policy.is_ready():
+			var actual = actor.arms[i].links[j].global_position
+			var influence = sin(PI*t)*(.46 if holding else .64)
+			p += (actual-p).limit_length(.491)*influence
+		spine.append(p)
+	skins[i].override_points=spine
 
 func change(i):
 	get_tree().set_meta("chapter",i)
@@ -149,6 +173,11 @@ func _input(e):
 		queue_redraw()
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode==KEY_T:
+			ankle_mode=not ankle_mode
+			step_side=-1
+			foot_motion=Vector2.ZERO
+			notice("Step mode: drag left or right foot" if ankle_mode else "Hands free")
 		if e.keycode==KEY_M:
 			sfx.muted = not sfx.muted
 			get_tree().set_meta("quiet",sfx.muted)
@@ -174,6 +203,15 @@ func _input(e):
 			actor.equip("coat")
 		if e.keycode == KEY_Q:
 			actor.active_arm = 1-actor.active_arm
+	if ankle_mode and e is InputEventMouseButton and e.button_index in [1,2]:
+		if e.pressed:
+			step_side = e.button_index-1
+			foot_start = e.position
+		elif step_side==e.button_index-1:
+			angular += foot_motion * .79
+			step_side=-1
+			foot_motion=Vector2.ZERO
+		return
 	if e is InputEventMouseButton and e.pressed:
 		if e.button_index == MOUSE_BUTTON_RIGHT:
 			actor.active_arm = 1-actor.active_arm
@@ -327,8 +365,52 @@ func play(dt,pressed,tuck):
 	peak = maxf(peak,suspicion)
 	lost = suspicion>=100
 
+func balance(dt):
+	trip_cd = maxf(0,trip_cd-dt)
+	var velocity=actor.velocity
+	var impulse=Vector2(velocity.x,velocity.z)
+	var offset=actor.reach_target-actor.position
+	var tilt=Vector2(offset.x,offset.z).limit_length()*(.23 if holding else (.097 if started else 0.))
+	if step_side>=0:
+		tilt+=foot_motion*.21
+	var target_lean = impulse*.133 + tilt
+	angular += ((target_lean-lean)*41.-angular*6.)*dt
+	lean = (lean+angular*dt).limit_length(.61)
+	wobble = lerpf(wobble,clampf(velocity.length()*.64,0,1),dt*8.)
+	actor.rotation.z = -.037-lean.x + sin(acting.beat)*.123*wobble
+	actor.rotation.x = lean.y + sin(acting.timer*1.8)*.029
+	actor.position.y = -.036+(abs(sin(acting.beat))*.118-.053)*wobble-lean.length()*.086
+	for i in 4:
+		var side = -1 if i%2==0 else 1
+		var toe = acting.shoes[i]
+		var base=actor.arms[i+2].global_position
+		var stride=sin(acting.beat+PI*float(i in [1,2]))
+		var step=Vector3(velocity.x,0,velocity.z)*stride*.257
+		var end = actor.position + Vector3(.187*side,0,.179 if i<2 else -.187)+step
+		end.y=.101+maxf(0,cos(acting.beat+PI*float(i in [1,2])))*.198*wobble
+		if step_side==i%2:
+			end+=Vector3(foot_motion.x,.53,foot_motion.y)*.68
+		toe.position=toe.position.lerp(end,clampf(dt*26,0,1))
+		var pts=PackedVector3Array([base.lerp(actor.position+Vector3.UP*.83,.54)])
+		for j in 12:
+			var t=(j+1)/12.
+			var mid=base.lerp(toe.position,t)
+			var real=actor.arms[i+2].links[j].global_position
+			mid+=(real-mid).limit_length(.31)*sin(t*PI)*.32
+			mid+=sin(t*PI)*Vector3(.104*side,.029,.187+stride*.091)
+			pts.append(mid)
+		skins[i+2].override_points=pts
+	if trip_cd<=0 and lean.length()>.465 and actor.worn.hat:
+		actor.drop("hat")
+		trip_cd=3.
+		noise()
+		notice("Easy there! Tab to retrieve your hat.")
+
 func _physics_process(dt):
-	if testing or choosing: return
+	if testing or choosing:
+		actor.walking=Vector2.ZERO
+		return
+	frame_view(dt)
 	if stage==5 and not finished:
 		finished=true
 		sfx.play_note(566,1170,.69)
@@ -346,10 +428,20 @@ func _physics_process(dt):
 	var walk = Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
 	var pressed = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_E)
 	var tuck = Input.is_key_pressed(KEY_SPACE)
+	if ankle_mode:
+		pressed=false
+		if step_side>=0:
+			foot_motion=((cursor-foot_start)/136.).limit_length()
+			walk=foot_motion
 	if walk or pressed: started = true
 	actor.walking = walk*(.34 if Input.is_key_pressed(KEY_SHIFT) or tuck else 1.)
-	actor.position.x = clampf(actor.position.x,-1.92,1.93)
-	actor.position.z = clampf(actor.position.z,1.06,2.05)
+	if chapter==2:
+		actor.position.x=clampf(actor.position.x,-3.81,3.81)
+		actor.position.z=clampf(actor.position.z,-1.64,4.88)
+		room.shop.update(self,dt)
+	else:
+		actor.position.x = clampf(actor.position.x,-2.13,2.18)
+		actor.position.z = clampf(actor.position.z,.98,2.66)
 	offset_y = clampf(offset_y+dt*(int(Input.is_key_pressed(KEY_R))-int(Input.is_key_pressed(KEY_F))),-.3,.55)
 	if started:
 		var before = watched
@@ -365,6 +457,7 @@ func _physics_process(dt):
 		if grip!=holding: sfx.play_note(180,350 if holding else 99,.12)
 		if watched and not before: sfx.play_note(1237,1110,.4)
 	ticks+=1
+	balance(dt)
 	blend_frame = move_toward(blend_frame,105.0 if holding else 0.0,dt*180)
 	for i in 2:
 		var arm = actor.arms[i]
@@ -372,15 +465,37 @@ func _physics_process(dt):
 		var tip = target if active else arm.global_position+Vector3(.14 if i else -.14,-.58,.28)
 		if active and policy and policy.is_ready():
 			if ticks%4==0:
+				policy_calls+=1
 				policy.step_arm(arm,actor.reach_target,actor.grasp_intent,momentum,i==0)
 			var inferred = arm.get_state().tip
 			if inferred.is_finite():
-				tip = tip.lerp(inferred, .09 if holding else .24)
+				tip += (inferred-tip).limit_length(.51)*(.21 if holding else .54)
 		else:
 			arm.set_shoulder_target(0,0)
 			arm.set_tension(.6 if active and holding else .12,.08)
-		sleeve(i,tip)
+		hand_speed[i]+=((tip-arms_target[i])*(150. if holding else 75.)-hand_speed[i]*14.)*dt
+		arms_target[i]+=hand_speed[i]*dt
+		sleeve(i,arms_target[i])
 	queue_redraw()
+
+func frame_view(dt):
+	var p=actor.position
+	var angle=[-.14,.33,.15,-.32,.23][chapter]
+	var distance=[4.34,4.68,4.09,4.34,4.52][chapter]
+	var center=Vector3(p.x*.38,1.014,.63+(p.z-1.)*.45)
+	var high=1.65
+	if chapter==2:
+		high=2.19
+		center=Vector3(p.x*.7,.946,p.z-.39)
+		angle=-.19+p.x*.041
+		if started:
+			var mark=chores.drop_zone() if holding else chores.focus()
+			center+=(mark-center).limit_length(1.42)*.36
+	var from=center+Vector3(sin(angle)*distance,high,cos(angle)*distance)
+	var blend=1.-exp(-dt*3.6) if camera_ready else 1.
+	cam.position=cam.position.lerp(from,blend)
+	cam.rotation=cam.rotation.lerp(Transform3D(Basis.IDENTITY,from).looking_at(center,Vector3.UP).basis.get_euler(),blend)
+	camera_ready=true
 
 func text_at(x,y,s,size,c=PAPER):
 	draw_string(ThemeDB.fallback_font,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,c)
@@ -414,6 +529,8 @@ func _draw():
 			ink(188,444,"Enter   /   "+("Play again" if chapter==4 else chores.CHAPTERS[chapter+1]),26,GOLD)
 		ink(188,503,"Backspace   Retry       Esc   Chapters",20)
 		return
+	if ankle_mode:
+		ink(33,626,"STEP MODE    Drag either mouse button to swing a foot    /    T to use hands",17,GOLD)
 	if chapter:
 		chores.draw()
 		return
@@ -425,7 +542,7 @@ func _draw():
 	panel(Rect2(954,64,maxf(6,151*suspicion/100),6),Color("ff7741") if suspicion>45 else GOLD)
 	var help = ["Grab the orange mug. Set it on the green coaster.","Pull down on the gold lever.","Brewing…","Hold the pot over the cup   %d%%"%int(fill*100),"Walk right with the cup and serve it on the tray."][stage]
 	if not started:
-		help = "WASD   Walk       Hold click   Grab       Q   Swap hands       Esc   Chapters"
+		help = "WASD   Walk       Hold click   Grab       T   Footwork       Esc   Chapters"
 	ink(32,686,warning if warning_time>0 else help,19,GOLD if warning_time>0 else PAPER)
 	if stage!=2:
 		var point = goal() if holding else item().position+Vector3.UP*.17
@@ -443,7 +560,7 @@ func run_checks():
 	assert(holding)
 	blend_frame = 105
 	sleeve(actor.active_arm,target)
-	assert(assist[actor.active_arm][21].global_transform.is_finite())
+	assert(skins[actor.active_arm].override_points[-1].is_finite())
 	click_at(room.mug.position,false)
 	assert(alarm>0 and suspicion>=10)
 	actor.active_arm = 0
@@ -470,7 +587,7 @@ func run_checks():
 	assert(holding)
 	blend_frame = 105
 	sleeve(actor.active_arm,target)
-	assert(assist[actor.active_arm][21].global_transform.is_finite())
+	assert(skins[actor.active_arm].override_points[-1].is_finite())
 	for i in 20:
 		actor.position.x += .095
 		click_at(Vector3(actor.position.x-.36,1.2,.31),true,.1)

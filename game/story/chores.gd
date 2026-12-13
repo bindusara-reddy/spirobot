@@ -50,7 +50,7 @@ func drop_zone():
 	match key():
 		"parcel": return Vector3(-1.896,1.141,.3)
 		"slip": return Vector3(1.61,1.24,.3)
-		"orange","milk","eggs": return Vector3(1.202+index*.349,1.112,.3) if scanned else Vector3(.419,1.163,.3)
+		"orange","milk","eggs": return Vector3(2.458+index*.349,1.112,-.44) if scanned else Vector3(1.369,1.163,-.514)
 		"cup": return Vector3(.21,1.107,.3) if index==1 else Vector3(1.56,1.125,.3)
 		"spool0","spool1": return Vector3(-1.609,1.16,.28)
 		"tea": return Vector3(.92,1.43,.3)
@@ -76,7 +76,7 @@ func mistake(line):
 		place.pieces[key()].rotation=Vector3.ZERO
 	scanned=false
 	if chapter==2:
-		place.lamp.material_override.albedo_color=Color(place.RED)
+		place.lamp.material_override.set_shader_parameter("dye",Color(place.RED))
 	g.noise()
 	g.notice(line)
 
@@ -93,7 +93,7 @@ func play(dt,down,tuck):
 	place.cat.position.x=2.64*cos(time*.81)
 	place.cat.position.y=.112+.039*abs(sin(time*8))
 	place.cat.rotation.y=0 if sin(time*.81)>0 else PI
-	if abs(place.cat.position.x-g.actor.position.x)<.34 and g.actor.position.z>1.51 and time-last_cat>4:
+	if place.cat.visible and abs(place.cat.position.x-g.actor.position.x)<.34 and g.actor.position.z>1.51 and time-last_cat>4:
 		last_cat=time
 		g.actor.drop("hat")
 		g.noise()
@@ -156,7 +156,7 @@ func play(dt,down,tuck):
 					return
 		if chapter==2 and not scanned:
 			mistake("Listen for the scanner beep first.")
-		elif abs(node.position.x-drop_zone().x)<.32:
+		elif abs(node.position.x-drop_zone().x)<.34 and abs(node.position.z-drop_zone().z)<.46:
 			node.position=drop_zone()
 			node.rotation.z=0
 			if chapter==4: node.hide()
@@ -164,7 +164,7 @@ func play(dt,down,tuck):
 			if obj=="slip": node.position.x=1.41
 			if chapter==2:
 				node.position.y=rest[obj].y+.04
-				place.lamp.material_override.albedo_color=Color(place.RED)
+				place.lamp.material_override.set_shader_parameter("dye",Color(place.RED))
 			advance()
 		else:
 			mistake("Butterfingers! Try again.")
@@ -228,7 +228,13 @@ func play(dt,down,tuck):
 					advance()
 				return
 			var desired=Vector3(clampf(world.x,origin.x-.93,origin.x+.93),clampf(world.y,1.064,1.67),.28)
-			desired.x=clampf(desired.x,-2.17,2.09)
+			if chapter==2:
+				var height=clampf(1.199+g.offset_y,1.08,1.65)
+				var projected=ray+aim*((height-ray.y)/minf(-.005,aim.y))
+				var relative=Vector2(projected.x-origin.x,projected.z-origin.z).limit_length(1.19)
+				desired=Vector3(origin.x+relative.x,height,origin.z+relative.y)
+			else:
+				desired.x=clampf(desired.x,-2.17,2.09)
 			var n=maxi(1,ceili(dt*120))
 			for step in n:
 				g.momentum+=((desired-node.position)*88.-g.momentum*14.)*dt/n
@@ -239,9 +245,9 @@ func play(dt,down,tuck):
 					g.spills+=1
 					mistake("Cracked! Carry the next carton slowly.")
 					return
-				if not scanned and abs(node.position.x-.419)<.255 and node.position.y<1.39:
+				if not scanned and abs(node.position.x-1.369)<.32 and abs(node.position.z+.514)<.41 and node.position.y<1.43:
 					scanned=true
-					place.lamp.material_override.albedo_color=Color("68ff85")
+					place.lamp.material_override.set_shader_parameter("dye",Color("68ff85"))
 					g.sfx.play_note(1280,1280,.113)
 					g.notice("Scanned! Place it in the red basket.")
 			elif obj=="cup" and index==1 or obj=="tea":
@@ -276,9 +282,15 @@ func draw():
 		g.ink(467,148,"←" if direction<0 else "→",50)
 	elif not g.holding or dest.distance_to(p)>22:
 		if g.holding: p=dest
+		p=p.clamp(Vector2(44,163),Vector2(1108,642))
 		p.y-=47+6*sin(g.clock*4)
 		g.draw_colored_polygon(PackedVector2Array([p+Vector2(-11,-13),p+Vector2(11,-13),p]),g.GOLD)
 	var hint=HINTS[chapter][index]
+	if chapter==2:
+		var d = g.actor.global_position.distance_to(drop_zone() if g.holding else focus())
+		if d>1.75: hint="WASD to approach  •  "+hint
+		if scanned: hint="Place it in the red basket."
+
 	if progress>0:
 		var max_value=2.2 if key()=="lock" else (3. if key()=="stapler" else (170. if key()=="slip" else (4. if key()=="wave" else (2.3 if key()=="hand" else 1.55))))
 		g.panel(Rect2(35,632,255,13),g.INK)

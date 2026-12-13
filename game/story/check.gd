@@ -10,7 +10,8 @@ func aim(pos,down=true,dt=.016):
 	step(g.cam.unproject_position(pos),down,dt)
 
 func reach(pos):
-	g.actor.position.x=clampf(pos.x-.36,-1.9,1.9)
+	g.actor.position.x=clampf(pos.x-.36,-3.8,3.8)
+	if g.chapter==2: g.actor.position.z=pos.z+.75
 
 func grab():
 	var p=c.focus()
@@ -21,6 +22,7 @@ func grab():
 
 func carry(p,n=80):
 	var start=c.focus()
+	if g.chapter==2: p.y=1.199
 	for i in n:
 		var goal=start.lerp(p,float(i+1)/n)
 		reach(goal)
@@ -33,6 +35,7 @@ func deliver():
 
 func run(game):
 	g=game
+	g.actor.active_arm=1
 	c=g.chores
 	assert(g.chapter>0)
 	match g.chapter:
@@ -56,7 +59,7 @@ func run(game):
 			for i in 3:
 				assert(c.index==i)
 				grab()
-				carry(c.drop_zone())
+				carry(c.drop_zone(),175 if i==2 else 90)
 				assert(c.scanned)
 				deliver()
 		3:

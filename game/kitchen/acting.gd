@@ -34,7 +34,7 @@ func update(dt,camera,pointer,focus,watching):
 		var phase = beat+PI*float(i in [1,2])
 		var foot = avatar.arms[i+2].links[-1].global_position
 		foot.y = .081+maxf(0,sin(phase))*.13*stride
-		shoes[i].position = foot
+		if shoes[i].position==Vector3.ZERO: shoes[i].position=foot
 		shoes[i].rotation = Vector3(.31*cos(phase)*stride, .24*(-1 if i%2==0 else 1),0)
 	var nod = sin(timer*2.7)*.007 + stride*.027*abs(sin(beat))
 	var offset = (pointer-camera.unproject_position(avatar.global_position+Vector3.UP*1.57)).limit_length(140)/140
@@ -49,13 +49,4 @@ func update(dt,camera,pointer,focus,watching):
 	if avatar.worn.coat:
 		avatar.wardrobe.coat.rotation.z = -.063*avatar.velocity.x
 		avatar.wardrobe.coat.position.y = .99+nod
-	var center = camera.unproject_position(avatar.global_position+Vector3.UP*1.17)
-	var obj = camera.unproject_position(focus)
-	var hidden = abs(center.x-obj.x)<103 and abs(center.y-obj.y)<175
-	for mesh in occluders:
-		var mat = mesh.material_override
-		if mat:
-			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if hidden else BaseMaterial3D.TRANSPARENCY_DISABLED
-			var tint = mat.albedo_color
-			tint.a = .25 if hidden else 1.
-			mat.albedo_color = tint
+	avatar.rotation.y = lerp_angle(avatar.rotation.y,clampf(.31+.4*offset.x+avatar.velocity.x*.29,-.59,.74),dt*5)
