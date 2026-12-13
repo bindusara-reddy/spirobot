@@ -1,8 +1,8 @@
 # Spirobot • Coil & Collar
 
-Help Arthur Vane make coffee without revealing he is a six-limbed robot. The first playable kitchen uses manual controls while the learned controller is in development.
+Help Arthur Vane make coffee without revealing he is a six-limbed robot. Then sign for a parcel, scan groceries, survive the office and face an inspector. Mouse controls guide a trained arm policy through five short slapstick challenges.
 
-**[Play Morning Coffee](game/README.md)** · [Design](game/docs/DESIGN.md) · [Training specification](game/docs/RL.md)
+**[Play Coil & Collar](game/README.md)** · [Design](game/docs/DESIGN.md) · [Training specification](game/docs/RL.md)
 
 On macOS with Godot 4.7, open **Play Coil and Collar.command**. On other desktops import game/project.godot and press F5.
 

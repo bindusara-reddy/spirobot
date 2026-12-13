@@ -1,3 +1,5 @@
+> This design proposal includes planned features. See [the play guide](../README.md) for current controls and chapters.
+
 # Coil & Collar — Game Design Document (T1)
 
 **Working Title:** *Coil & Collar*  

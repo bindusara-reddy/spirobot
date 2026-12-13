@@ -14,7 +14,7 @@ var unit=.18
 var deck=false
 
 func _ready():
-	unit=arm.unit if arm else unit
+	unit=arm.unit*1.17 if arm else unit
 	for i in 22:
 		var source=arm.links[i].get_child(1) if arm else null
 		if source: source.hide()
@@ -28,8 +28,8 @@ func _ready():
 		plates.append(plate)
 		add_child(plate)
 		if i<11:
-			var boss=F.make(self,Vector3.ZERO,Vector3(.237,.698,.237),"344358","tube")
-			var pin=F.make(boss,Vector3.UP*.348,Vector3(.119,.037,.119),"fcde9f","tube")
+			var boss=F.make(self,Vector3.ZERO,Vector3(.31,.765,.31),"344358","tube")
+			var pin=F.make(boss,Vector3.UP*.382,Vector3(.152,.037,.152),"fcde9f","tube")
 			fittings.append(boss)
 	for j in 2:
 		var bundle=MultiMeshInstance3D.new()
@@ -83,7 +83,7 @@ func _process(_dt):
 			var end=tip+x*width*.36*rig.q*(-1 if j==0 else 1)
 			if i==0:cable[j]=previous+x*width*.36*(-1 if j==0 else 1)
 			var delta=end-cable[j]
-			var radius=maxf(.003,width*.064)
+			var radius=maxf(.003,width*.095)
 			var t=Transform3D(Basis(x*radius,delta,-axis*radius),(end+cable[j])*.5)
 			lines[j].set_instance_transform(i,t)
 			cable[j]=end

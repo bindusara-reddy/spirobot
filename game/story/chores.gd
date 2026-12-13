@@ -89,7 +89,12 @@ func play(dt,down,tuck):
 	g.watched=chapter==1 or fmod(time,7)<2.8 or g.alarm>0
 	place.visitor.rotation.y=lerp_angle(place.visitor.rotation.y,clampf((g.actor.position.x-1.5)*.43,-.85,.38) if g.watched else .98,dt*6)
 	if chapter==4:
-		place.customer.position.x=1.52+.319*sin(time*1.9)
+		place.customer.position.x=1.52+.209*sin(time*1.9)
+		var a=place.customer.position+Vector3(.31,1.25,.11)
+		var b=place.pieces.hand.position
+		place.elbow.position=(a+b)/2
+		place.elbow.look_at(b,Vector3.UP)
+		place.elbow.scale.z=a.distance_to(b)
 	place.cat.position.x=2.64*cos(time*.81)
 	place.cat.position.y=.112+.039*abs(sin(time*8))
 	place.cat.rotation.y=0 if sin(time*.81)>0 else PI
@@ -269,11 +274,7 @@ func play(dt,down,tuck):
 	g.actor.reach_target=g.target
 
 func draw():
-	g.ink(32,48,CHAPTERS[chapter],30,g.GOLD)
-	g.ink(32,83,GOALS[chapter][index],21)
-	g.ink(940,47,"Watching!" if g.watched else "Distracted",21)
-	g.panel(Rect2(940,58,160,12),g.INK)
-	g.panel(Rect2(944,61,maxf(6,151*g.suspicion/100),6),g.GOLD)
+	g.mission(CHAPTERS[chapter],GOALS[chapter][index],"Watching!" if g.watched else "Distracted")
 	var p=g.cam.unproject_position(focus())
 	var dest=g.cam.unproject_position(drop_zone())
 	if key()=="hand" and g.holding:
@@ -295,4 +296,4 @@ func draw():
 		var max_value=2.2 if key()=="lock" else (3. if key()=="stapler" else (170. if key()=="slip" else (4. if key()=="wave" else (2.3 if key()=="hand" else 1.55))))
 		g.panel(Rect2(35,632,255,13),g.INK)
 		g.panel(Rect2(38,635,clampf(249*progress/max_value,4,249),7),g.GOLD)
-	g.ink(32,686,g.warning if g.warning_time>0 else hint,20,g.PAPER)
+	g.hint_line(g.warning if g.warning_time>0 else hint)

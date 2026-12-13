@@ -11,6 +11,7 @@ var cat
 var pieces = {}
 var clipboard
 var lamp
+var elbow
 var visitor
 var scene_id
 var shop
@@ -144,7 +145,7 @@ func office():
 	b(-.97,1.577,-1.113,2.918,1.683,.105,NAVY)
 	for j in 14:
 		b(-.97,.87+j*.109,-1.01,2.861,.07,.102,"b6d3ee")
-	title("VANE   &   SONS",-.97,2.02,-.841,.136,NAVY)
+	title("VANE   &   SONS",1.72,2.225,-1.54,.12,NAVY)
 	for j in 3:
 		b(-1.29,.94+j*.036,.32,.714,.03,.341,PAPER).rotation.y=j*.062
 	var staple=prop("stapler",-1.29,1.273,.31)
@@ -179,7 +180,8 @@ func inspection():
 	F.make(self,Vector3(1.139,1.006,.299),Vector3(.24,.154,.168),PAPER,"tube")
 	var hand=prop("hand",1.79,1.297,.285)
 	F.oval(hand,Vector3.ZERO,Vector3(.211,.252,.23),"ffbe85")
-	F.make(hand,Vector3(0,-.051,-.429),Vector3(.167,.198,.814),NAVY)
+	elbow=b(1.82,1.25,-.197,.167,.198,1,NAVY)
+	F.make(hand,Vector3(0,0,-.127),Vector3(.188,.212,.103),PAPER)
 
 func table(x,z,width,depth,height,col):
 	b(x,height-.051,z,width,.102,depth,col)

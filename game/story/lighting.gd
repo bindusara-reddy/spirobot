@@ -31,3 +31,10 @@ static func setup(g):
 		g.add_child(light)
 	F.decorate(g.room)
 	F.decorate(g.actor)
+	var paper=ColorRect.new()
+	paper.size=Vector2(1152,720)
+	paper.z_index=-5
+	paper.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	paper.material=ShaderMaterial.new()
+	paper.material.shader=preload("res://story/print.gdshader")
+	g.add_child(paper)

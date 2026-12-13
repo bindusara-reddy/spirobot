@@ -55,23 +55,28 @@ func _ready():
 	collision_mask = 1
 	F.collider(self,Vector3(0,1,0),Vector3(.46,.65,.32))
 	F.make(self,Vector3(0,1,0),Vector3(.42,.65,.32),"8193a4")
-	F.oval(self,Vector3(0,1.57,0),Vector3(.51,.44,.46),"195566")
+	F.turned(self,Vector3(0,1.57,0),[[0,-.197],[.246,-.197],[.266,-.172],[.268,.064],[.239,.159],[.179,.202],[.079,.229],[0,.234]],"276273",.898)
 	for side in [-1,1]:
-		F.oval(self,Vector3(.244*side,1.566,0),Vector3(.071,.17,.142),"ed933c")
-		F.oval(self,Vector3(.117*side,1.57,.173),Vector3(.229,.251,.186),"fffbea")
-		var eye = F.oval(self,Vector3(.117*side,1.57,.266),Vector3(.098,.134,.048),"17223c")
+		F.oval(self,Vector3(.264*side,1.566,0),Vector3(.114,.196,.169),"ed933c")
+		F.oval(self,Vector3(.127*side,1.57,.245),Vector3(.252,.252,.102),"fffbea")
+		var eye = F.oval(self,Vector3(.117*side,1.57,.299),Vector3(.084,.099,.048),"17223c")
 		eye.name = "EyeL" if side<0 else "EyeR"
 		F.oval(eye,Vector3(-.16,.20,.44),Vector3(.27,.23,.32),"ffffff")
-		F.make(self,Vector3(.11*side,1.704,.2),Vector3(.14,.026,.041),"203048").rotation.z = -.24*side
+		F.make(self,Vector3(.11*side,1.704,.218),Vector3(.14,.026,.041),"203048").rotation.z = -.24*side
 		F.oval(self,Vector3(.1*side,1,.175),Vector3(.16,.16,.066),"efd6aa")
-	F.oval(self,Vector3(0,1.48,.251),Vector3(.086,.056,.091),"e57d34")
+	for slot in 3:
+		F.make(self,Vector3((slot-1)*.039,1.419,.244),Vector3(.016,.054,.016),"061a27")
+	for x in [-1,1]:
+		F.oval(self,Vector3(.18*x,1.428,.183),Vector3(.027,.027,.027),"e9be7a")
 	var coat = garment("coat",Vector3(0,.99,0),Vector3(.55,.79,.44))
-	F.turned(coat,Vector3.ZERO,[[0,-.41],[.4,-.41],[.413,-.38],[.33,-.17],[.31,.09],[.367,.27],[.32,.34],[.19,.397],[0,.4]],"244366",.78)
+	F.turned(coat,Vector3.ZERO,[[0,-.41],[.4,-.41],[.423,-.38],[.29,-.17],[.306,.09],[.394,.27],[.32,.34],[.19,.397],[0,.4]],"273553",.78)
 	F.turned(coat,Vector3.ZERO,[[.375,-.41],[.418,-.4],[.414,-.37]],"162b47",.78)
 	F.oval(coat,Vector3(0,.25,.226),Vector3(.3,.34,.125),"fff5d7")
 	for side in [-1,1]:
-		F.oval(coat,Vector3(.323*side,.241,.0),Vector3(.22,.23,.25),"304d71")
-		F.make(coat,Vector3(.116*side,.209,.248),Vector3(.087,.315,.043),"507395").rotation.z = -.43*side
+		F.make(coat,Vector3(.316*side,.233,.0),Vector3(.203,.224,.253),"273553").rotation.z=.359*side
+		lapel(coat,side,[[.04,.038],[.169,.35],[.351,.385],[.232,.249],[.31,.218]],"4b5c79")
+		lapel(coat,side,[[.04,.038],[.232,.249],[.31,.218]],"384769")
+		lapel(coat,side,[[.004,.332],[.152,.395],[.126,.265]],"cb3022")
 		F.oval(coat,Vector3(.078*side,.335,.302),Vector3(.162,.111,.074),"cc2438").rotation.z = .39*side
 		for h in 3:
 			F.oval(coat,Vector3(.072*side,.02-.133*h,.245+h*h*.011),Vector3(.042,.042,.032),"ffba45")
@@ -79,12 +84,13 @@ func _ready():
 	F.oval(coat,Vector3(0,.335,.325),Vector3(.079,.076,.066),"881a38")
 	var hat = garment("hat",Vector3(0,1.78,0),Vector3(.53,.16,.53))
 	hat.rotation.z = -.125
-	F.turned(hat,Vector3.ZERO,[[0,-.02],[.316,-.02],[.385,.003],[.382,.024],[.249,.02],[.231,.167],[.2,.203],[.125,.182],[0,.19]],"9b4526",.93)
-	F.make(hat,Vector3.UP*.061,Vector3(.493,.072,.51),"342333","tube")
-	F.make(hat,Vector3(.18,.113,.175),Vector3(.052,.15,.018),"ffb627").rotation.z=-.5
-	var specs = garment("glasses",Vector3(0,1.57,.25),Vector3(.4,.16,.04))
+	F.turned(hat,Vector3.ZERO,[[0,-.02],[.316,-.02],[.385,.003],[.382,.024],[.249,.02],[.191,.231],[.17,.25],[.125,.181],[0,.159]],"813b24",.93)
+	F.make(hat,Vector3.UP*.061,Vector3(.476,.082,.473),"342333","tube")
+	for f in 4:
+		F.oval(hat,Vector3(.223+.018*f,.126+.035*f,.111),Vector3(.036,.142,.017),"ffae29").rotation.z=-.32-.178*f
+	var specs = garment("glasses",Vector3(0,1.57,.271),Vector3(.4,.16,.04))
 	for side in [-1,1]:
-		F.make(specs,Vector3(.12*side,0,0),Vector3(.124,.104,0),"201930","ring")
+		F.make(specs,Vector3(.129*side,0,0),Vector3(.143,.116,0),"ffbe4f","ring")
 	F.make(specs,Vector3.ZERO,Vector3(.06,.022,.02),"20161f")
 	for i in 6:
 		var a = ARM.instantiate()
@@ -105,3 +111,15 @@ func _physics_process(dt):
 	velocity = velocity.move_toward(desired,dt*6)
 	if velocity.length_squared()>0.00001:
 		move_and_slide()
+
+func lapel(parent,side,points,c):
+	var st=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in range(1,points.size()-1):
+		for k in [0,j,j+1]:
+			var p=points[k]
+			st.set_normal(Vector3.BACK)
+			st.add_vertex(Vector3(side*p[0],p[1],.339 if c=="cb3022" else .296-.125*p[0]))
+	var n=F.make(parent,Vector3.ZERO,Vector3.ONE,c)
+	n.mesh=st.commit()
+	n.material_override.cull_mode=BaseMaterial3D.CULL_DISABLED

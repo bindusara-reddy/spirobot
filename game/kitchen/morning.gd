@@ -39,6 +39,7 @@ var trip_cd = 0.
 var hold_time = 0.
 var input_pose = 0.
 var policy_calls = 0
+var shadow=MeshInstance3D.new()
 var camera_ready=false
 var sfx = preload("res://story/foley.gd").new()
 var chores = preload("res://story/chores.gd").new()
@@ -47,6 +48,7 @@ var choosing = false
 var choice = 0
 var policy
 var ticks = 0
+var replay=preload("res://story/replay.gd").new() if "--replay" in OS.get_cmdline_user_args() else null
 var last_stage = 0
 var saved = ConfigFile.new()
 var finished = false
@@ -82,6 +84,12 @@ func _ready():
 	if FileAccess.file_exists("res://ai/policy_a_weights.json"):
 		policy = load("res://ai/policy_a.gd").new()
 		add_child(policy)
+	shadow.mesh=PlaneMesh.new()
+	shadow.mesh.size=Vector2(1.16,.834)
+	shadow.material_override=ShaderMaterial.new()
+	shadow.material_override.shader=preload("res://story/shade.gdshader")
+	shadow.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(shadow)
 	add_child(acting)
 	acting.setup(actor)
 	var env = Environment.new()
@@ -152,13 +160,23 @@ func sleeve(i, end):
 			var f = (j+1)/22.
 			var theta = maxf(0,f-.43)*8.8
 			var magnitude = (.159+.04*swing)*(1.-maxf(0,f-.65)*1.5)
-			var xx = sign_x*(.223*sin(f*PI)+.066*swing*f + magnitude*(1.-cos(theta)))
-			var yy = -minf(.57,f*1.22)+sin(theta)*-.129+swing*.067*f
+			var xx = sign_x*(.268*sin(f*PI)+.133*swing*f + magnitude*(1.-cos(theta)))
+			var yy = -minf(.52,f*1.22)+(.55*f if i==1 else 0.)+sin(theta)*-.129+swing*.067*f
 			p = origin + Vector3(xx,yy,.131*f+sin(f*PI)*.093) - actor.velocity*(f*.103)
 		elif policy and policy.is_ready():
 			var actual = actor.arms[i].links[j].global_position
 			var influence = sin(PI*t)*(.46 if holding else .64)
 			p += (actual-p).limit_length(.491)*influence
+		if holding and reach and not coiling:
+			# Keep the hinge line on the moving handle even during a fast swing.
+			var anchor=target
+			if not chapter and stage in [0,3,4]:
+				anchor=item().to_global(Vector3(.151 if stage==3 else .131,.11,.022))
+			var joint=clampf((t-.79)/.21,0.,1.)
+			var bend=joint*4.4*grip
+			var hook=anchor+Vector3(-.052*cos(bend),.049*sin(bend),.038*cos(bend))
+			var guide=origin.lerp(hook,minf(1.,t/.79))+Vector3(.128*sign_x,-.144,.219)*sin(PI*minf(1.,t/.79))
+			p=guide+(p-guide).limit_length(.128)*(1.-smoothstep(.28,.79,t))
 		spine.append(p)
 	skins[i].override_points=spine
 
@@ -185,7 +203,7 @@ func _input(e):
 			if e.keycode in [KEY_UP,KEY_W]: choice=posmod(choice-1,5)
 			if e.keycode in [KEY_DOWN,KEY_S]: choice=posmod(choice+1,5)
 			if e.keycode==KEY_ENTER: change(choice)
-			if e.keycode==KEY_X: get_tree().quit()
+			if e.keycode==KEY_X: get_tree().change_scene_to_file("res://story/cover.tscn")
 			if e.keycode>=KEY_1 and e.keycode<=KEY_5: change(e.keycode-KEY_1)
 			queue_redraw()
 			return
@@ -195,7 +213,7 @@ func _input(e):
 	if choosing: return
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode in [KEY_BACKSPACE,KEY_F5]:
-			get_tree().reload_current_scene()
+			change(chapter)
 		if e.keycode == KEY_TAB:
 			if not actor.worn.hat and actor.wardrobe.hat.global_position.distance_to(actor.global_position)>2:
 				notice("Walk back to your hat, then press Tab")
@@ -256,7 +274,7 @@ func release():
 			room.coffee.show()
 			notice("Too much spilled. Top it up.")
 			return
-		if abs(room.mug.position.x-goal().x)<.24:
+		if Vector2(room.mug.position.x-goal().x,room.mug.position.z-goal().z).length()<.36:
 			if stage==4 and not actor.worn.hat:
 				room.mug.position = room.tray+Vector3.UP*.03
 				notice("Tab to put your hat back on")
@@ -265,7 +283,9 @@ func release():
 			stage = 1 if stage==0 else 5
 			warning_time = 0
 		else:
-			room.mug.position.y = .99
+			if room.mug.position.z>.73 or room.mug.position.x>1.:
+				room.mug.position=room.pad+Vector3.UP*.034 if stage==4 else Vector3(-1.477,.984,.34)
+			else: room.mug.position.y = .99
 			noise()
 
 func play(dt,pressed,tuck):
@@ -318,6 +338,13 @@ func play(dt,pressed,tuck):
 			var x = clampf(point.x,origin.x-.89,origin.x+.89)
 			var y = clampf(point.y-.1,1.03,1.68)
 			var destination = Vector3(clampf(x,-2.1,2.13),y,.31)
+			if stage==4:
+				var height=clampf(1.15+offset_y,1.05,1.66)
+				var aim=ray+dir*((height-ray.y)/minf(-.01,dir.y))
+				var lateral=Vector2(aim.x-origin.x,aim.z-origin.z).limit_length(1.35)
+				destination=Vector3(origin.x+lateral.x,height,origin.z+lateral.y)
+				if cursor.distance_to(cam.unproject_position(room.tray))<69 and origin.distance_to(room.tray)<1.59:
+					destination=room.tray+Vector3.UP*.139
 			# A spring carries momentum through the wrist. Rushing a full cup spills it.
 			var steps = maxi(1,ceili(dt*120))
 			var h = dt/steps
@@ -367,6 +394,7 @@ func play(dt,pressed,tuck):
 
 func balance(dt):
 	trip_cd = maxf(0,trip_cd-dt)
+	shadow.position=Vector3(actor.position.x,.014,actor.position.z)
 	var velocity=actor.velocity
 	var impulse=Vector2(velocity.x,velocity.z)
 	var offset=actor.reach_target-actor.position
@@ -377,7 +405,7 @@ func balance(dt):
 	angular += ((target_lean-lean)*41.-angular*6.)*dt
 	lean = (lean+angular*dt).limit_length(.61)
 	wobble = lerpf(wobble,clampf(velocity.length()*.64,0,1),dt*8.)
-	actor.rotation.z = -.037-lean.x + sin(acting.beat)*.123*wobble
+	actor.rotation.z = -.084-lean.x + sin(acting.beat)*.123*wobble
 	actor.rotation.x = lean.y + sin(acting.timer*1.8)*.029
 	actor.position.y = -.036+(abs(sin(acting.beat))*.118-.053)*wobble-lean.length()*.086
 	for i in 4:
@@ -411,23 +439,29 @@ func _physics_process(dt):
 		actor.walking=Vector2.ZERO
 		return
 	frame_view(dt)
+	if replay and stage==5 and not finished:
+		print("PASS delivery, policy calls ",policy_calls," spills ",spills)
 	if stage==5 and not finished:
 		finished=true
 		sfx.play_note(566,1170,.69)
 		var stars = 1+int(peak<40)+int(peak<40 and spills==0)
 		saved.set_value("stars",str(chapter),maxi(stars,saved.get_value("stars",str(chapter),0)))
-		saved.save("user://household.cfg")
+		if not replay: saved.save("user://household.cfg")
 	if lost or stage==5:
 		actor.walking = Vector2.ZERO
 		queue_redraw()
 		return
 	cursor = get_global_mouse_position()
+	var sample=replay.sample(self,dt) if replay else []
 	var focus = chores.focus() if chapter else item().position
 	var dropping = chores.drop_zone() if chapter else goal()
-	acting.update(dt,cam,cursor,focus if not holding else dropping,watched)
+	acting.update(dt,cam,cursor if started else cam.unproject_position(focus),focus if not holding else dropping,watched)
 	var walk = Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
 	var pressed = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_E)
 	var tuck = Input.is_key_pressed(KEY_SPACE)
+	if replay:
+		walk=sample[0]
+		pressed=sample[1]
 	if ankle_mode:
 		pressed=false
 		if step_side>=0:
@@ -435,13 +469,18 @@ func _physics_process(dt):
 			walk=foot_motion
 	if walk or pressed: started = true
 	actor.walking = walk*(.34 if Input.is_key_pressed(KEY_SHIFT) or tuck else 1.)
+	if not chapter:
+		room.update(self,dt)
 	if chapter==2:
 		actor.position.x=clampf(actor.position.x,-3.81,3.81)
 		actor.position.z=clampf(actor.position.z,-1.64,4.88)
 		room.shop.update(self,dt)
 	else:
 		actor.position.x = clampf(actor.position.x,-2.13,2.18)
-		actor.position.z = clampf(actor.position.z,.98,2.66)
+		actor.position.z = clampf(actor.position.z,.98,3.08)
+		if not chapter and actor.position.x>1.38 and actor.position.z<2.288:
+			if actor.position.x<1.46: actor.position.x=1.38
+			else: actor.position.z=2.288
 	offset_y = clampf(offset_y+dt*(int(Input.is_key_pressed(KEY_R))-int(Input.is_key_pressed(KEY_F))),-.3,.55)
 	if started:
 		var before = watched
@@ -480,10 +519,21 @@ func _physics_process(dt):
 
 func frame_view(dt):
 	var p=actor.position
-	var angle=[-.14,.33,.15,-.32,.23][chapter]
+	var angle=[-.14,.33,.15,.05,.23][chapter]
 	var distance=[4.34,4.68,4.09,4.34,4.52][chapter]
 	var center=Vector3(p.x*.38,1.014,.63+(p.z-1.)*.45)
 	var high=1.65
+	if not chapter:
+		angle=lerpf(.58,-.19,clampf((p.x+1.86)/4.1,0.,1.))
+		center=Vector3(p.x*.55+.185,1.09,.54+(p.z-1.)*.48)
+		distance=4.17
+		high=1.42
+		if stage==4:
+			angle=-.306
+			center=Vector3(p.x*.53+.91,1.1,1.44)
+			distance=4.83
+			high=2.06
+	if chapter==3:angle=.05
 	if chapter==2:
 		high=2.19
 		center=Vector3(p.x*.7,.946,p.z-.39)
@@ -497,8 +547,10 @@ func frame_view(dt):
 	cam.rotation=cam.rotation.lerp(Transform3D(Basis.IDENTITY,from).looking_at(center,Vector3.UP).basis.get_euler(),blend)
 	camera_ready=true
 
+const LETTER=preload("res://art/BarlowCondensed-SemiBold.ttf")
+const HEAD=preload("res://art/Bangers-Regular.ttf")
 func text_at(x,y,s,size,c=PAPER):
-	draw_string(ThemeDB.fallback_font,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,c)
+	draw_string(HEAD if size>=28 else LETTER,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,c)
 
 func panel(rect,color):
 	var style = StyleBoxFlat.new()
@@ -507,7 +559,7 @@ func panel(rect,color):
 	draw_style_box(style,rect)
 
 func ink(x,y,s,size,col=PAPER):
-	draw_string_outline(ThemeDB.fallback_font,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,7,Color("312033"))
+	draw_string_outline(HEAD if size>=28 else LETTER,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,7,Color("312033"))
 	text_at(x,y,s,size,col)
 
 func _draw():
@@ -517,7 +569,7 @@ func _draw():
 		for i in 5:
 			ink(316,208+i*69,("%d   "%(i+1))+chores.CHAPTERS[i],30,GOLD if choice==i else PAPER)
 			ink(742,208+i*69,"★".repeat(saved.get_value("stars",str(i),0)),24,GOLD)
-		ink(175,602,"↑ ↓   Select      Enter   Play      Esc   Resume      X   Quit      M   Sound "+("off" if sfx.muted else "on"),20)
+		ink(175,602,"↑ ↓   Select      Enter   Play      Esc   Resume      X   Title      M   Sound "+("off" if sfx.muted else "on"),20)
 		ink(174,654,"WASD   Walk        Hold click   Reach        Q   Swap        Shift   Slow        Tab   Disguise",18)
 		return
 	if lost or stage==5:
@@ -534,21 +586,24 @@ func _draw():
 	if chapter:
 		chores.draw()
 		return
-	ink(32,49,"Morning Coffee",30,GOLD)
-	ink(32,83,TASKS[stage],21)
 	var look = "Watching!" if watched else ("Heads up!" if fmod(clock,9.5)>5 else "Distracted")
-	ink(953,48,look,22,Color("ff9567") if watched else PAPER)
-	panel(Rect2(950,60,159,14),INK)
-	panel(Rect2(954,64,maxf(6,151*suspicion/100),6),Color("ff7741") if suspicion>45 else GOLD)
+	mission("Morning Coffee",TASKS[stage],look)
+	if stage==0:
+		var at=cam.unproject_position(room.pad+Vector3.UP*.023)
+		draw_set_transform(at,0,Vector2(1,.41))
+		draw_arc(Vector2.ZERO,52+4*sin(acting.timer*5),0,TAU,54,GOLD,5,true)
+		draw_set_transform(Vector2.ZERO)
 	var help = ["Grab the orange mug. Set it on the green coaster.","Pull down on the gold lever.","Brewing…","Hold the pot over the cup   %d%%"%int(fill*100),"Walk right with the cup and serve it on the tray."][stage]
 	if not started:
 		help = "WASD   Walk       Hold click   Grab       T   Footwork       Esc   Chapters"
-	ink(32,686,warning if warning_time>0 else help,19,GOLD if warning_time>0 else PAPER)
+	hint_line(warning if warning_time>0 else help)
 	if stage!=2:
 		var point = goal() if holding else item().position+Vector3.UP*.17
 		var p = cam.unproject_position(point)
-		if not started or cursor.distance_to(p)<85 or holding:
-			p.y -= 32+5*sin(clock*4)
+		if p.is_finite():
+			p=p.clamp(Vector2(34,155),Vector2(1118,648))
+			p.y -= 28+5*sin(acting.timer*4)
+			draw_colored_polygon(PackedVector2Array([p+Vector2(-15,-16),p+Vector2(15,-16),p+Vector2(0,5)]),INK)
 			draw_colored_polygon(PackedVector2Array([p+Vector2(-10,-12),p+Vector2(10,-12),p]),GOLD)
 
 func click_at(p,down=true,dt=.01):
@@ -590,8 +645,9 @@ func run_checks():
 	assert(skins[actor.active_arm].override_points[-1].is_finite())
 	for i in 20:
 		actor.position.x += .095
-		click_at(Vector3(actor.position.x-.36,1.2,.31),true,.1)
-	click_at(room.tray+Vector3.UP*.1,true,.5)
+		var carry_point=Vector3(actor.position.x-.36,1.15,.31+.067*i)
+		click_at(carry_point,true,.1)
+	click_at(room.tray,true,.5)
 	click_at(room.tray,false)
 	assert(stage==5 and not lost)
 	stage = 0
@@ -602,3 +658,29 @@ func run_checks():
 	assert(lost)
 	print("PASS: clatter, coaster, lever, brew, pour, delivery, suspicion loss")
 	get_tree().quit()
+
+func strip(x,y,w,h,c):
+	draw_colored_polygon(PackedVector2Array([Vector2(x,y+4),Vector2(x+w,y),Vector2(x+w-17,y+h-3),Vector2(x-8,y+h)]),c)
+
+func mission(title,objective,status):
+	var navy=Color("10243a")
+	var w=maxf(HEAD.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,35).x+58,LETTER.get_string_size(objective,HORIZONTAL_ALIGNMENT_LEFT,-1,23).x+54)
+	strip(0,16,w+5,85,Color("d94528"))
+	strip(0,12,w,84,navy)
+	text_at(24,53,title,35,GOLD)
+	text_at(24,81,objective,23)
+	strip(922,18,264,69,Color("c43f28") if watched else navy)
+	var eye=Vector2(950,53)
+	draw_circle(eye,20,GOLD)
+	draw_circle(eye,16,navy)
+	draw_circle(eye,13,PAPER)
+	draw_circle(eye+Vector2(-4 if watched else 5,0),7,navy)
+	if not watched:draw_arc(eye,13,PI,TAU,24,navy,9,true)
+	text_at(980,52,status,24)
+	draw_rect(Rect2(981,62,142,7),Color("57716e"))
+	draw_rect(Rect2(981,62,maxf(4,142*suspicion/100),7),GOLD)
+
+func hint_line(line):
+	var w=LETTER.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x
+	strip(0,650,w+58,50,Color(.04,.096,.17,.89))
+	text_at(24,683,line,22,GOLD if warning_time>0 else PAPER)

@@ -77,8 +77,9 @@ func shelf(x):
 		block(Vector3(x,.41+row*.482,-2.43),Vector3(2.235,.097,.62),CREAM)
 		block(Vector3(x,.418+row*.482,-2.099),Vector3(2.235,.061,.03),JAM)
 		for j in 9:
-			var h=.3+.063*cos(j*1.7)
-			var p=Vector3(x-.924+j*.229,.466+row*.482+h/2,-2.306)
+			if rng.randf()<.135:continue
+			var h=.31+rng.randf_range(-.082,.089)
+			var p=Vector3(x-.924+j*.229,.466+row*.482+h/2,-2.306+rng.randf_range(-.09,.066))
 			var c=[MINT,"ed963c","f4c143",JAM,"447ab6"][posmod(row+floori(j/3)+roundi(x),5)]
 			if row%2:
 				F.make(self,p,Vector3(.182,h,.182),c,"tube")
@@ -98,6 +99,7 @@ func crate(x,z,color):
 			block(Vector3(x+.577*s,.488,z+.536*side),Vector3(.071,.969,.072),WOOD)
 	for j in 24:
 		var p=Vector3(x+(j%6-2.5)*.179,.952+rng.randf_range(.0,.042),z+(floori(j/6.)-1.5)*.208)
+		p+=Vector3(rng.randf_range(-.034,.034),.085 if j%6 in [2,3] else .0,rng.randf_range(-.038,.038))
 		F.oval(self,p,Vector3(.181,.182,.188)*rng.randf_range(.92,1.13),color)
 		F.oval(self,p+Vector3(.03,.096,0),Vector3(.084,.017,.041),PINE).rotation.z=.47
 	block(Vector3(x,.677,z+.554),Vector3(.551,.314,.046),DARK)

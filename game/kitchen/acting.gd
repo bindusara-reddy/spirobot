@@ -41,12 +41,12 @@ func update(dt,camera,pointer,focus,watching):
 	for i in 2:
 		eyes[i].position.x = (-.117 if i==0 else .117)+offset.x*.033
 		eyes[i].position.y = 1.57-offset.y*.028
-		eyes[i].scale.y = (.17 if watching else .134)*(.1 if fmod(timer,3.8)<.105 else 1.)
+		eyes[i].scale.y = (.135 if watching else .095)*(.1 if fmod(timer,3.8)<.105 else 1.)
 	if avatar.worn.hat:
 		var hat = avatar.wardrobe.hat
-		hat.rotation.z = -.1-.16*avatar.velocity.x+sin(beat)*stride*.1
+		hat.rotation.z = lerp_angle(hat.rotation.z,.185-.24*avatar.velocity.x+sin(beat)*stride*.135,dt*7)
 		hat.position.y = 1.787+nod
 	if avatar.worn.coat:
 		avatar.wardrobe.coat.rotation.z = -.063*avatar.velocity.x
 		avatar.wardrobe.coat.position.y = .99+nod
-	avatar.rotation.y = lerp_angle(avatar.rotation.y,clampf(.31+.4*offset.x+avatar.velocity.x*.29,-.59,.74),dt*5)
+	avatar.rotation.y = lerp_angle(avatar.rotation.y,clampf(.28+.22*offset.x+avatar.velocity.x*.29,-.59,.74),dt*5)
