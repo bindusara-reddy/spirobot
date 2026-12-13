@@ -240,6 +240,7 @@ func play(dt,down,tuck):
 				if progress>169:
 					advance()
 				return
+			g.turn_held_prop(node, dt)
 			var lateral_reach := .93 * SpiRobBody.GRAB_ARM_REACH_SCALE
 			var desired=Vector3(clampf(world.x,origin.x-lateral_reach,origin.x+lateral_reach),clampf(world.y,1.064,1.67),.28)
 			if chapter==2:
@@ -307,4 +308,6 @@ func draw():
 		var max_value=2.2 if key()=="lock" else (3. if key()=="stapler" else (170. if key()=="slip" else (4. if key()=="wave" else (2.3 if key()=="hand" else 1.55))))
 		g.panel(Rect2(35,632,255,13),g.INK)
 		g.panel(Rect2(38,635,clampf(249*progress/max_value,4,249),7),g.GOLD)
+	if g.holding and key() not in ["lock", "stapler", "wave", "hand"] and not (key() == "slip" and index == 2):
+		hint += "    Z / X   Turn"
 	g.hint_line(g.warning if g.warning_time>0 else hint)

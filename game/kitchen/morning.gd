@@ -454,7 +454,8 @@ func release():
 		stream.hide()
 		return
 	if stage in [0,4]:
-		room.mug.rotation = Vector3.ZERO
+		room.mug.rotation.x = 0.0
+		room.mug.rotation.z = 0.0
 		if stage==4 and fill<.7:
 			room.mug.position = room.pad+Vector3.UP*.03
 			stage = 3
@@ -566,6 +567,7 @@ func play(dt,pressed,tuck):
 				destination = mug_carry_target(destination, origin, dt)
 			# Dampen near a landing so the mug settles before release.
 			var prop = item()
+			turn_held_prop(prop, dt)
 			var steady = Input.is_key_pressed(KEY_SHIFT)
 			var guided_carry = mug_control != MugControl.AIM
 			var damping := 21.0 if steady or guided_carry else 14.0
@@ -673,6 +675,10 @@ func balance(dt):
 		trip_cd=3.
 		noise()
 		notice("Easy there! Tab to retrieve your hat.")
+
+func turn_held_prop(prop: Node3D, dt: float):
+	var turn = int(Input.is_physical_key_pressed(KEY_X)) - int(Input.is_physical_key_pressed(KEY_Z))
+	prop.rotation.y = wrapf(prop.rotation.y + turn * dt * 2.5, -PI, PI)
 
 func movement_key(physical: Key, arrow: Key) -> int:
 	return int(Input.is_physical_key_pressed(physical) or Input.is_key_pressed(arrow))
@@ -945,6 +951,8 @@ func _draw():
 		if can_release:
 			ink(dock.x - 29.0, dock.y + 43.0, "E to release" if latched_grip else "Release", 20, READY_GRIP)
 	var help = ["Hold the mug and walk. Stop to aim at the coaster.","Pull down on the gold lever.","Brewing…","Hold the pot over the cup   %d%%"%int(fill*100),"Hold the mug and walk to the tray. Stop to aim, then release on green."][stage]
+	if holding and stage in [0, 3, 4]:
+		help += "    Z / X   Turn"
 	if not started:
 		help = "WASD / Arrows   Walk     Hold click / Tap E   Grab     C   Wide view     T   Footwork"
 	hint_line(warning if warning_time>0 else help)
@@ -974,8 +982,9 @@ func run_checks():
 	actor.position.x = -.65
 	click_at(room.mug.position)
 	click_at(room.pad+Vector3.UP*.2,true,.65)
+	room.mug.rotation.y = .65
 	click_at(room.pad,false)
-	assert(stage==1)
+	assert(stage==1 and is_equal_approx(room.mug.rotation.y, .65))
 	actor.active_arm = 1
 	actor.position.x = 0
 	click_at(room.handle.position)
