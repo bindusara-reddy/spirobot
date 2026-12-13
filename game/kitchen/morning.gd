@@ -46,6 +46,10 @@ var chores = preload("res://story/chores.gd").new()
 var chapter = 0
 var choosing = false
 var choice = 0
+var menu_hover = -1
+var loading_next := -2
+var loading_time := 0.0
+var loading_frames := 0
 var policy
 var ticks = 0
 var replay=preload("res://story/replay.gd").new() if "--replay" in OS.get_cmdline_user_args() else null
@@ -182,14 +186,92 @@ func sleeve(i, end):
 	skins[i].override_points=spine
 
 func change(i):
-	get_tree().set_meta("chapter",i)
-	get_tree().call_deferred("reload_current_scene")
+	if testing:
+		get_tree().set_meta("chapter",i)
+		get_tree().call_deferred("reload_current_scene")
+		return
+	if loading_next != -2: return
+	loading_next = i
+	loading_time = 0.0
+	loading_frames = 0
+	choosing = false
+	DisplayServer.cursor_set_shape(DisplayServer.CURSOR_ARROW)
+	sfx.play_note(420, 680, 0.14)
+	queue_redraw()
+
+func go_title():
+	if loading_next != -2: return
+	loading_next = -1
+	loading_time = 0.0
+	loading_frames = 0
+	choosing = false
+	DisplayServer.cursor_set_shape(DisplayServer.CURSOR_ARROW)
+	sfx.play_note(310, 460, 0.10)
+	queue_redraw()
+
+func pause_rect(idx: int) -> Rect2:
+	if idx < 5:
+		return Rect2(256, 152 + idx * 74, 640, 64)
+	return Rect2(256 + (idx - 5) * 220, 540, 200, 48)
+
+func _process(dt):
+	if loading_next != -2:
+		loading_time += dt
+		loading_frames += 1
+		queue_redraw()
+		if loading_frames >= 7:
+			var target_ch := loading_next
+			loading_next = -2
+			if target_ch == -1:
+				get_tree().change_scene_to_file("res://story/cover.tscn")
+			else:
+				get_tree().set_meta("chapter", target_ch)
+				get_tree().reload_current_scene()
 
 func _input(e):
+	if loading_next != -2: return
 	if e.is_action_pressed("ui_cancel"):
 		choosing=not choosing
 		choice=chapter
+		menu_hover=-1
+		DisplayServer.cursor_set_shape(DisplayServer.CURSOR_ARROW)
 		queue_redraw()
+		return
+	if choosing:
+		if e is InputEventMouseMotion or e is InputEventMouseButton:
+			var hit := -1
+			for idx in 8:
+				if pause_rect(idx).has_point(e.position):
+					hit = idx
+					break
+			if hit != menu_hover:
+				menu_hover = hit
+				if hit >= 0 and hit < 5:
+					choice = hit
+				DisplayServer.cursor_set_shape(DisplayServer.CURSOR_POINTING_HAND if hit >= 0 else DisplayServer.CURSOR_ARROW)
+				queue_redraw()
+			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and hit >= 0:
+				if hit < 5: change(hit)
+				elif hit == 5:
+					choosing = false
+					DisplayServer.cursor_set_shape(DisplayServer.CURSOR_ARROW)
+					queue_redraw()
+				elif hit == 6:
+					sfx.muted = not sfx.muted
+					get_tree().set_meta("quiet", sfx.muted)
+					queue_redraw()
+				elif hit == 7: go_title()
+			return
+		if e is InputEventKey and e.pressed and not e.echo:
+			if e.keycode in [KEY_UP,KEY_W]: choice=posmod(choice-1,5)
+			elif e.keycode in [KEY_DOWN,KEY_S]: choice=posmod(choice+1,5)
+			elif e.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]: change(choice)
+			elif e.keycode==KEY_X: go_title()
+			elif e.keycode==KEY_M:
+				sfx.muted = not sfx.muted
+				get_tree().set_meta("quiet",sfx.muted)
+			elif e.keycode>=KEY_1 and e.keycode<=KEY_5: change(e.keycode-KEY_1)
+			queue_redraw()
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode==KEY_T:
@@ -200,18 +282,9 @@ func _input(e):
 		if e.keycode==KEY_M:
 			sfx.muted = not sfx.muted
 			get_tree().set_meta("quiet",sfx.muted)
-		if choosing:
-			if e.keycode in [KEY_UP,KEY_W]: choice=posmod(choice-1,5)
-			if e.keycode in [KEY_DOWN,KEY_S]: choice=posmod(choice+1,5)
-			if e.keycode==KEY_ENTER: change(choice)
-			if e.keycode==KEY_X: get_tree().change_scene_to_file("res://story/cover.tscn")
-			if e.keycode>=KEY_1 and e.keycode<=KEY_5: change(e.keycode-KEY_1)
-			queue_redraw()
-			return
-		if stage==5 and e.keycode==KEY_ENTER:
+		if stage==5 and e.keycode in [KEY_ENTER,KEY_KP_ENTER]:
 			change((chapter+1)%5)
 			return
-	if choosing: return
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode in [KEY_BACKSPACE,KEY_F5]:
 			change(chapter)
@@ -471,7 +544,7 @@ func balance(dt):
 		notice("Easy there! Tab to retrieve your hat.")
 
 func _physics_process(dt):
-	if testing or choosing:
+	if testing or choosing or loading_next != -2:
 		actor.walking=Vector2.ZERO
 		return
 	frame_view(dt)
@@ -607,15 +680,86 @@ func ink(x,y,s,size,col=PAPER):
 	draw_string_outline(HEAD if size>=28 else LETTER,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,7,Color("312033"))
 	text_at(x,y,s,size,col)
 
+func draw_star(center: Vector2, r_out: float, r_in: float, col: Color):
+	var pts := PackedVector2Array()
+	for i in 10:
+		var a := -PI * 0.5 + i * PI / 5.0
+		var r := r_out if i % 2 == 0 else r_in
+		pts.append(center + Vector2(cos(a), sin(a)) * r)
+	draw_colored_polygon(pts, col)
+
+func draw_starburst(center: Vector2, r_long: float, r_short: float, rays: int, rot: float, col: Color):
+	var pts := PackedVector2Array()
+	for i in rays * 2:
+		var a := rot + i * PI / float(rays)
+		var r := r_long if i % 2 == 0 else r_short
+		pts.append(center + Vector2(cos(a), sin(a)) * r)
+	draw_colored_polygon(pts, col)
+
+func _draw_loading_card():
+	draw_rect(Rect2(0,0,1152,720),Color(0.03,0.07,0.13,0.82))
+	var x0 := 316.0
+	var y0 := 262.0
+	var cw := 520.0
+	var ch := 196.0
+	draw_colored_polygon(PackedVector2Array([Vector2(x0+8,y0+10),Vector2(x0+cw+12,y0+4),Vector2(x0+cw-2,y0+ch+8),Vector2(x0-6,y0+ch+12)]),Color("e04726"))
+	draw_colored_polygon(PackedVector2Array([Vector2(x0,y0+4),Vector2(x0+cw,y0),Vector2(x0+cw-12,y0+ch-4),Vector2(x0-12,y0+ch)]),Color("0c1c30"))
+	draw_rect(Rect2(x0-2,y0+4,8,ch-8),GOLD)
+	draw_starburst(Vector2(x0+62,y0+90),32,13,8,loading_time*4.2,GOLD)
+	draw_circle(Vector2(x0+62,y0+90),8,Color("0c1c30"))
+	var dots := ".".repeat(1+(int(loading_time*4.0)%3))
+	if loading_next == -1:
+		text_at(x0+112,y0+54,"BOT NEXT DOOR",20,GOLD)
+		text_at(x0+112,y0+100,"TITLE SCREEN",40,PAPER)
+		text_at(x0+112,y0+132,"Returning to the kitchen"+dots,20,Color("c9b99b"))
+	else:
+		text_at(x0+112,y0+54,"LOADING CHAPTER 0%d"%(loading_next+1),20,GOLD)
+		text_at(x0+112,y0+100,chores.CHAPTERS[clampi(loading_next,0,4)].to_upper(),40,PAPER)
+		text_at(x0+112,y0+132,"Getting into character"+dots,20,Color("c9b99b"))
+	var bx := x0+112.0
+	var by := y0+150.0
+	var bw := cw-150.0
+	draw_rect(Rect2(bx,by,bw,10),Color("142b47"))
+	draw_rect(Rect2(bx,by,bw*clampf(0.22+loading_time*0.9,0.22,0.92),10),GOLD)
+
 func _draw():
+	if loading_next != -2:
+		_draw_loading_card()
+		return
 	if choosing:
-		draw_rect(Rect2(0,0,1152,720),Color(.12,.075,.19,.83))
-		ink(302,120,"COIL & COLLAR",57,GOLD)
+		draw_rect(Rect2(0,0,1152,720),Color(0.03,0.07,0.13,0.82))
+		# Mid-century navy chapter card frame
+		draw_colored_polygon(PackedVector2Array([Vector2(220,44),Vector2(944,36),Vector2(930,682),Vector2(206,688)]),Color("e04726"))
+		draw_colored_polygon(PackedVector2Array([Vector2(212,38),Vector2(936,30),Vector2(922,674),Vector2(198,680)]),Color("0c1c30"))
+		draw_rect(Rect2(208,38,8,638),GOLD)
+		text_at(256,102,"BOT NEXT DOOR",52,PAPER)
+		text_at(256,128,"SELECT A CHAPTER  (CLICK OR PRESS ENTER)",19,GOLD)
 		for i in 5:
-			ink(316,208+i*69,("%d   "%(i+1))+chores.CHAPTERS[i],30,GOLD if choice==i else PAPER)
-			ink(742,208+i*69,"★".repeat(saved.get_value("stars",str(i),0)),24,GOLD)
-		ink(175,602,"↑ ↓   Select      Enter   Play      Esc   Resume      X   Title      M   Sound "+("off" if sfx.muted else "on"),20)
-		ink(174,654,"WASD   Walk        Hold click   Reach        Q   Swap        Shift   Slow        Tab   Disguise",18)
+			var r := pause_rect(i)
+			var is_sel: bool = (choice == i)
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(r.position.x, r.position.y+2), Vector2(r.position.x+r.size.x, r.position.y),
+				Vector2(r.position.x+r.size.x-10, r.position.y+r.size.y-2), Vector2(r.position.x-6, r.position.y+r.size.y)
+			]), Color("e04726") if is_sel else Color("132842"))
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(r.position.x, r.position.y+2), Vector2(r.position.x+56, r.position.y+1),
+				Vector2(r.position.x+50, r.position.y+r.size.y-1), Vector2(r.position.x-6, r.position.y+r.size.y)
+			]), GOLD if is_sel else Color("183454"))
+			text_at(r.position.x+12, r.position.y+44, "0%d"%(i+1), 29, Color("0c1c30") if is_sel else GOLD)
+			text_at(r.position.x+72, r.position.y+44, chores.CHAPTERS[i], 30, Color("fffdf6") if is_sel else PAPER)
+			var stars := int(saved.get_value("stars",str(i),0))
+			for s in 3:
+				draw_star(Vector2(r.position.x+r.size.x-84+s*26, r.position.y+32), 10, 4.5, GOLD if s < stars else Color(1,1,1,0.22 if is_sel else 0.14))
+		var btn_labels := ["RESUME (ESC)", "SOUND: " + ("OFF (M)" if sfx.muted else "ON (M)"), "TITLE (X)"]
+		for b in 3:
+			var br := pause_rect(5+b)
+			var bh: bool = (menu_hover == 5+b)
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(br.position.x, br.position.y+2), Vector2(br.position.x+br.size.x, br.position.y),
+				Vector2(br.position.x+br.size.x-8, br.position.y+br.size.y-2), Vector2(br.position.x-6, br.position.y+br.size.y)
+			]), Color("e04726") if bh else Color("183454"))
+			text_at(br.position.x+18, br.position.y+32, btn_labels[b], 21, Color("fffdf6") if bh else PAPER)
+		text_at(256,634,"WASD  Walk    Hold click  Reach    Q  Swap    Shift  Slow    Space  Tuck    Tab  Disguise",18,Color("c9b99b"))
 		return
 	if lost or stage==5:
 		draw_rect(Rect2(0,0,1152,720),Color(.07,.04,.1,.68))

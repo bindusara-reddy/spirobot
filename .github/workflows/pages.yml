@@ -1,4 +1,4 @@
-name: Deploy Coil & Collar to GitHub Pages
+name: Deploy Bot Next Door to GitHub Pages
 
 on:
   push:

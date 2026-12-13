@@ -1,6 +1,6 @@
 config_version=5
 [application]
-config/name="Coil & Collar"
+config/name="Bot Next Door"
 run/main_scene="res://story/cover.tscn"
 [display]
 window/size/viewport_width=1152
