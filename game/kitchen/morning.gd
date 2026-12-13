@@ -20,6 +20,7 @@ var warning := ""
 var warning_time := 0.0
 var watched := false
 var started := false
+var pointer_engaged := false
 var lost := false
 var testing := false
 var cursor := Vector2.ZERO
@@ -151,7 +152,7 @@ func sleeve(i, end):
 	side = side.normalized()
 	var bow = Vector3(.14 if i else -.14,-.19,.074)
 	var spine = PackedVector3Array([origin])
-	var reach = started and actor.active_arm==i
+	var reach = (started or pointer_engaged) and not ankle_mode and actor.active_arm == i
 	var coiling = not reach or Input.is_key_pressed(KEY_SPACE)
 	var sign_x = -1 if i==0 else 1
 	var swing = sin(acting.timer*2.1+i*PI+.39)
@@ -285,6 +286,8 @@ func _input(e):
 			elif e.keycode>=KEY_1 and e.keycode<=KEY_5: change(e.keycode-KEY_1)
 			queue_redraw()
 		return
+	if e is InputEventMouseMotion and not ankle_mode:
+		pointer_engaged = true
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode==KEY_T:
 			ankle_mode=not ankle_mode
@@ -327,6 +330,18 @@ func _input(e):
 
 func item():
 	return room.pot if stage==3 else (room.handle if stage==1 else room.mug)
+
+func pointer_target(origin: Vector3, focus: Vector3, reach: float) -> Vector3:
+	var view = cam.global_basis
+	var ahead = -view.z
+	var depth = (origin - cam.global_position).dot(ahead) + .30
+	if not cam.is_position_behind(focus):
+		var cursor_distance = cam.unproject_position(focus).distance_to(cursor)
+		var object_depth = (focus - cam.global_position).dot(ahead)
+		depth = lerpf(depth, object_depth, 1.0 - smoothstep(26.0, 80.0, cursor_distance))
+	var aim = cam.project_position(cursor, maxf(cam.near, depth))
+	aim.y = maxf(.17, aim.y + offset_y)
+	return origin + (aim - origin).limit_length(reach * SpiRobBody.GRAB_ARM_REACH_SCALE)
 
 func grip_state(aim_point: Vector3, radius: float, reach_point: Vector3, reach: float) -> int:
 	if cam.is_position_behind(aim_point) or cursor.distance_to(cam.unproject_position(aim_point)) >= radius:
@@ -509,7 +524,7 @@ func play(dt,pressed,tuck):
 			notice("Move closer with WASD or swap arms with Q")
 	target = origin+Vector3(0,-.38,.28)
 	if not tuck:
-		target = origin + (point - origin).limit_length(.98 * SpiRobBody.GRAB_ARM_REACH_SCALE)
+		target = pointer_target(origin, item().position + Vector3.UP * (.08 if stage != 1 else 0.0), .98)
 	if holding:
 		if stage==1:
 			# Measure the pull against the lever so camera motion cannot move it.
@@ -689,7 +704,7 @@ func _physics_process(dt):
 	var precision_walk = Input.is_key_pressed(KEY_SHIFT) or tuck
 	actor.walking = walk * (.34 if precision_walk else 1.)
 	var concentrating = not chapter and mug_control == MugControl.AIM and (holding or pressed and kitchen_grip_state() == 2) and not tuck
-	acting.update(dt,cam,cursor if started else cam.unproject_position(focus),focus,watched,concentrating)
+	acting.update(dt,cam,cursor if started or pointer_engaged else cam.unproject_position(focus),focus,watched,concentrating)
 	if not chapter:
 		room.update(self,dt)
 	if chapter==2:
@@ -714,12 +729,16 @@ func _physics_process(dt):
 			if stage==2 and ticks%24==0: sfx.play_note(109,230,.128)
 		if grip!=holding: sfx.play_note(180,350 if holding else 99,.12)
 		if watched and not before: sfx.play_note(1237,1110,.4)
+	elif pointer_engaged and not ankle_mode and not tuck:
+		var origin: Vector3 = actor.arms[actor.active_arm].global_position
+		target = pointer_target(origin, focus, .98)
+		actor.reach_target = target
 	ticks+=1
 	balance(dt)
 	blend_frame = move_toward(blend_frame,105.0 if holding else 0.0,dt*180)
 	for i in 2:
 		var arm = actor.arms[i]
-		var active = started and i==actor.active_arm
+		var active = (started or pointer_engaged) and not ankle_mode and i == actor.active_arm
 		var tip = target if active else arm.global_position+Vector3(.14 if i else -.14,-.58,.28)
 		if active and policy and policy.is_ready():
 			if ticks%4==0:
@@ -727,11 +746,14 @@ func _physics_process(dt):
 				policy.step_arm(arm,actor.reach_target,actor.grasp_intent,momentum,i==0)
 			var inferred = arm.get_state().tip
 			if inferred.is_finite():
-				tip += (inferred-tip).limit_length(.51)*(.21 if holding else .54)
+				tip += (inferred-tip).limit_length(.51)*(.21 if holding else .08)
 		else:
 			arm.set_shoulder_target(0,0)
 			arm.set_tension(.6 if active and holding else .12,.08)
-		hand_speed[i]+=((tip-arms_target[i])*(150. if holding else 75.)-hand_speed[i]*14.)*dt
+		var tracking_cursor = active and not holding
+		var spring := 235.0 if tracking_cursor else (150.0 if holding else 75.0)
+		var damping := 29.0 if tracking_cursor else 14.0
+		hand_speed[i] += ((tip - arms_target[i]) * spring - hand_speed[i] * damping) * dt
 		arms_target[i]+=hand_speed[i]*dt
 		sleeve(i,arms_target[i])
 	queue_redraw()
@@ -1027,6 +1049,14 @@ func run_checks():
 	cursor = cam.unproject_position(beyond_extension)
 	assert(grip_state(beyond_extension, 54.0, beyond_extension, 1.36) == 1)
 	print("PASS: extended reach and out-of-range feedback")
+	var aim_point = origin + cam.global_basis.x * .28 - cam.global_basis.z * .30
+	cursor = cam.unproject_position(aim_point)
+	var tip = pointer_target(origin, aim_point, .98)
+	assert(cam.unproject_position(tip).distance_to(cursor) < .01)
+	cursor = Vector2(-4000, 200)
+	tip = pointer_target(origin, aim_point, .98)
+	assert(is_equal_approx(tip.distance_to(origin), .98 * SpiRobBody.GRAB_ARM_REACH_SCALE))
+	print("PASS: cursor alignment and reach limit")
 	print("PASS: clatter, coaster, lever, brew, pour, delivery, gaze penalty (%.1f vs %.1f), suspicion loss" % [away_susp, facing_susp])
 	get_tree().quit()
 

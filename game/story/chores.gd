@@ -123,7 +123,7 @@ func play(dt,down,tuck):
 	world.y+=g.offset_y
 	var obj=key()
 	var node=place.pieces.get(obj)
-	g.target=origin+(world-origin).limit_length(1.02 * SpiRobBody.GRAB_ARM_REACH_SCALE) if not tuck else origin+Vector3(0,-.31,.26)
+	g.target = g.pointer_target(origin, focus(), 1.02) if not tuck else origin + Vector3(0,-.31,.26)
 	if down and not was_held and not tuck:
 		var grip: int = 2 if obj == "wave" else g.grip_state(focus(), 63.0, focus(), 1.42)
 		if grip == 2:
