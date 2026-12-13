@@ -240,7 +240,7 @@ func play(dt,down,tuck):
 				if progress>169:
 					advance()
 				return
-			g.turn_held_prop(node, dt)
+			g.turn_held_prop(node)
 			var lateral_reach := .93 * SpiRobBody.GRAB_ARM_REACH_SCALE
 			var desired=Vector3(clampf(world.x,origin.x-lateral_reach,origin.x+lateral_reach),clampf(world.y,1.064,1.67),.28)
 			if chapter==2:
@@ -250,6 +250,9 @@ func play(dt,down,tuck):
 				desired=Vector3(origin.x+relative.x,height,origin.z+relative.y)
 			else:
 				desired.x=clampf(desired.x,-2.17,2.09)
+			if g.orienting_prop and g.actor.walking.is_zero_approx():
+				desired = node.position
+				g.momentum = Vector3.ZERO
 			var n=maxi(1,ceili(dt*120))
 			for step in n:
 				g.momentum+=((desired-node.position)*88.-g.momentum*14.)*dt/n
@@ -283,6 +286,9 @@ func play(dt,down,tuck):
 	g.target=focus()
 	g.actor.reach_target=g.target
 
+func can_turn_held_prop() -> bool:
+	return key() not in ["lock", "stapler", "wave", "hand"] and not (key() == "slip" and index == 2)
+
 func draw():
 	g.mission(CHAPTERS[chapter],GOALS[chapter][index],"Watching!" if g.watched else "Distracted")
 	var p=g.cam.unproject_position(focus())
@@ -308,6 +314,6 @@ func draw():
 		var max_value=2.2 if key()=="lock" else (3. if key()=="stapler" else (170. if key()=="slip" else (4. if key()=="wave" else (2.3 if key()=="hand" else 1.55))))
 		g.panel(Rect2(35,632,255,13),g.INK)
 		g.panel(Rect2(38,635,clampf(249*progress/max_value,4,249),7),g.GOLD)
-	if g.holding and key() not in ["lock", "stapler", "wave", "hand"] and not (key() == "slip" and index == 2):
-		hint += "    Z / X   Turn"
+	if g.holding and can_turn_held_prop():
+		hint += "    Right-drag   Turn"
 	g.hint_line(g.warning if g.warning_time>0 else hint)

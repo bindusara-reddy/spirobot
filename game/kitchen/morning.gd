@@ -21,6 +21,9 @@ var warning_time := 0.0
 var watched := false
 var started := false
 var pointer_engaged := false
+var orienting_prop := false
+var orientation_pointer := Vector2.ZERO
+var prop_turn_delta := 0.0
 var lost := false
 var testing := false
 var cursor := Vector2.ZERO
@@ -245,6 +248,8 @@ func _process(dt):
 func _input(e):
 	if loading_next != -2: return
 	if e.is_action_pressed("ui_cancel"):
+		orienting_prop = false
+		prop_turn_delta = 0.0
 		choosing=not choosing
 		choice=chapter
 		menu_hover=-1
@@ -289,6 +294,8 @@ func _input(e):
 		return
 	if e is InputEventMouseMotion and not ankle_mode:
 		pointer_engaged = true
+		if orienting_prop:
+			prop_turn_delta += e.relative.x
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode==KEY_T:
 			ankle_mode=not ankle_mode
@@ -325,9 +332,20 @@ func _input(e):
 			step_side=-1
 			foot_motion=Vector2.ZERO
 		return
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_RIGHT:
+		if e.pressed:
+			if not holding:
+				actor.active_arm = 1 - actor.active_arm
+			elif (chores.can_turn_held_prop() if chapter else stage in [0, 3, 4]):
+				orientation_pointer = e.position
+				orienting_prop = true
+		elif orienting_prop:
+			orienting_prop = false
+			if not chapter and holding and stage in [0, 4]:
+				carry_position = room.mug.position
+				mug_control = MugControl.HANDOFF
+		return
 	if e is InputEventMouseButton and e.pressed:
-		if e.button_index == MOUSE_BUTTON_RIGHT and not holding:
-			actor.active_arm = 1-actor.active_arm
 		if e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			offset_y = clampf(offset_y+(.08 if e.button_index==4 else -.08),-.2,.55)
 
@@ -567,7 +585,10 @@ func play(dt,pressed,tuck):
 				destination = mug_carry_target(destination, origin, dt)
 			# Dampen near a landing so the mug settles before release.
 			var prop = item()
-			turn_held_prop(prop, dt)
+			turn_held_prop(prop)
+			if orienting_prop and actor.walking.is_zero_approx():
+				destination = prop.position
+				momentum = Vector3.ZERO
 			var steady = Input.is_key_pressed(KEY_SHIFT)
 			var guided_carry = mug_control != MugControl.AIM
 			var damping := 21.0 if steady or guided_carry else 14.0
@@ -676,9 +697,10 @@ func balance(dt):
 		noise()
 		notice("Easy there! Tab to retrieve your hat.")
 
-func turn_held_prop(prop: Node3D, dt: float):
-	var turn = int(Input.is_physical_key_pressed(KEY_X)) - int(Input.is_physical_key_pressed(KEY_Z))
-	prop.rotation.y = wrapf(prop.rotation.y + turn * dt * 2.5, -PI, PI)
+func turn_held_prop(prop: Node3D):
+	if not is_zero_approx(prop_turn_delta):
+		prop.rotation.y = wrapf(prop.rotation.y + prop_turn_delta * .012, -PI, PI)
+		prop_turn_delta = 0.0
 
 func movement_key(physical: Key, arrow: Key) -> int:
 	return int(Input.is_physical_key_pressed(physical) or Input.is_key_pressed(arrow))
@@ -700,7 +722,7 @@ func _physics_process(dt):
 		actor.walking = Vector2.ZERO
 		queue_redraw()
 		return
-	cursor = get_global_mouse_position()
+	cursor = orientation_pointer if orienting_prop else get_global_mouse_position()
 	var sample=replay.sample(self,dt) if replay else []
 	var focus = chores.focus() if chapter else item().position
 	var input_direction = Vector2(
@@ -751,6 +773,8 @@ func _physics_process(dt):
 			if stage==2 and ticks%24==0: sfx.play_note(109,230,.128)
 		if not holding:
 			latched_grip = false
+			orienting_prop = false
+			prop_turn_delta = 0.0
 		if grip!=holding: sfx.play_note(180,350 if holding else 99,.12)
 		if watched and not before: sfx.play_note(1237,1110,.4)
 	elif pointer_engaged and not ankle_mode and not tuck:
@@ -952,7 +976,7 @@ func _draw():
 			ink(dock.x - 29.0, dock.y + 43.0, "E to release" if latched_grip else "Release", 20, READY_GRIP)
 	var help = ["Hold the mug and walk. Stop to aim at the coaster.","Pull down on the gold lever.","Brewing…","Hold the pot over the cup   %d%%"%int(fill*100),"Hold the mug and walk to the tray. Stop to aim, then release on green."][stage]
 	if holding and stage in [0, 3, 4]:
-		help += "    Z / X   Turn"
+		help += "    Right-drag   Turn"
 	if not started:
 		help = "WASD / Arrows   Walk     Hold click / Tap E   Grab     C   Wide view     T   Footwork"
 	hint_line(warning if warning_time>0 else help)
@@ -1097,6 +1121,25 @@ func run_checks():
 	_input(key)
 	assert(not latched_grip)
 	print("PASS: alternate-arm assist and keyboard latch")
+	holding = true
+	var right_button = InputEventMouseButton.new()
+	right_button.button_index = MOUSE_BUTTON_RIGHT
+	right_button.position = cam.unproject_position(room.mug.position)
+	right_button.pressed = true
+	_input(right_button)
+	var drag = InputEventMouseMotion.new()
+	drag.relative = Vector2(40.0, 0.0)
+	_input(drag)
+	var mug_position: Vector3 = room.mug.position
+	var mug_yaw: float = room.mug.rotation.y
+	cursor = orientation_pointer
+	play(.016, true, false)
+	assert(orienting_prop and room.mug.position.is_equal_approx(mug_position))
+	assert(is_equal_approx(angle_difference(mug_yaw, room.mug.rotation.y), .48))
+	right_button.pressed = false
+	_input(right_button)
+	assert(not orienting_prop and mug_control == MugControl.HANDOFF)
+	print("PASS: right-drag rotation with stationary mug and smooth handoff")
 	print("PASS: clatter, coaster, lever, brew, pour, delivery, gaze penalty (%.1f vs %.1f), suspicion loss" % [away_susp, facing_susp])
 	get_tree().quit()
 
