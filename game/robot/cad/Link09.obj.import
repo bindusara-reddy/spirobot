@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://cdhud7153koys"
+path="res://.godot/imported/Link09.obj-e8806f70d599c09f9e9c7d594b486aeb.mesh"
+
+[deps]
+
+files=["res://.godot/imported/Link09.obj-e8806f70d599c09f9e9c7d594b486aeb.mesh"]
+
+source_file="res://robot/cad/Link09.obj"
+dest_files=["res://.godot/imported/Link09.obj-e8806f70d599c09f9e9c7d594b486aeb.mesh", "res://.godot/imported/Link09.obj-e8806f70d599c09f9e9c7d594b486aeb.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false

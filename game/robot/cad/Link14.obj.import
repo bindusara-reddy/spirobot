@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://bohooicegv5r2"
+path="res://.godot/imported/Link14.obj-73b7799d36091c620d3d1792d07e7529.mesh"
+
+[deps]
+
+files=["res://.godot/imported/Link14.obj-73b7799d36091c620d3d1792d07e7529.mesh"]
+
+source_file="res://robot/cad/Link14.obj"
+dest_files=["res://.godot/imported/Link14.obj-73b7799d36091c620d3d1792d07e7529.mesh", "res://.godot/imported/Link14.obj-73b7799d36091c620d3d1792d07e7529.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false

@@ -9,7 +9,7 @@ func _physics_process(_delta):
 	tick += 1
 	if tick == 1:
 		$Arm.set_tension(1,0)
-	if tick in [240,480,1200]:
+	if tick in [240,480,1800]:
 		print(tick," ",$Arm.links[-1].position," ",$Arm.links[0].rotation.z)
 		if tick == 240:
 			assert($Arm.links[-1].position.x < -1)
