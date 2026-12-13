@@ -121,12 +121,19 @@ func porch():
 
 func market():
 	var fruit=prop("orange",-1.71,1.073,.28)
-	F.oval(fruit,Vector3.ZERO,Vector3.ONE*.29,"ff760a")
+	F.oval(fruit,Vector3.ZERO,Vector3(.282,.269,.288),"ff760a")
+	F.make(fruit,Vector3(0,.129,0),Vector3(.026,.046,.028),WOOD,"tube")
+	var sticker = F.oval(fruit,Vector3(-.052,.026,.13),Vector3(.071,.046,.018),PAPER)
+	sticker.rotation.z = -.27
 	F.oval(fruit,Vector3(.058,.141,0),Vector3(.157,.032,.072),PINE).rotation.z=.429
 	var milk=prop("milk",-1.043,1.14,.28)
 	F.make(milk,Vector3.ZERO,Vector3(.209,.435,.206),PAPER)
 	F.make(milk,Vector3.ZERO,Vector3(.214,.213,.21),"4a98cd")
-	F.make(milk,Vector3(0,.241,0),Vector3(.15,.15,.2),"66a7dc").rotation.z=PI/4
+	F.make(milk,Vector3(0,.215,0),Vector3(.142,.142,.206),"66a7dc").rotation.z=PI/4
+	F.make(milk,Vector3(0,.322,0),Vector3(.076,.027,.205),"e4f3ef")
+	F.oval(milk,Vector3(0,-.01,.11),Vector3(.11,.093,.01),PAPER)
+	for i in 3:
+		F.make(milk,Vector3(0,-.128-i*.022,.108),Vector3(.127-i*.021,.008,.006),NAVY)
 	var eggs=prop("eggs",-.391,1.002,.28)
 	F.make(eggs,Vector3.ZERO,Vector3(.54,.15,.254),"c1c193")
 	for i in 3:
@@ -190,13 +197,13 @@ func table(x,z,width,depth,height,col):
 			b(x+(width/2-.1)*s,height/2-.05,z+(depth/2-.09)*k,.107,height-.1,.116,WOOD).rotation.z=s*.058
 
 func backdrop(id,wall,accent):
-	b(0,-.116,1,14,.174,11,"683b34")
-	for i in 24:
+	b(0,-.116,2,14,.174,13,"683b34")
+	for i in 30:
 		b(0,-.042,-2.68+i*.325,13,.081,.323,["b97646","d8985e","bf8053"][i%3] if id!=3 else "9fadc1")
 	for s in [-1,1]:
-		b(3.97*s,1.95,1,.125,4.5,8,wall)
-		b(3.86*s,.526,1,.113,1.074,8,accent)
-		b(3.782*s,1.064,1,.125,.09,8,PAPER)
+		b(3.97*s,1.95,2,.125,4.5,10,wall)
+		b(3.86*s,.526,2,.113,1.074,10,accent)
+		b(3.782*s,1.064,2,.125,.09,10,PAPER)
 	if id==1:
 		# Porch with open garden on the right, parcel bench and a narrow hall table.
 		b(-1.931,1.79,-1.566,4.15,3.62,.164,wall)

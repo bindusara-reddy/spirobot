@@ -98,7 +98,7 @@ func play(dt,down,tuck):
 	place.cat.position.x=2.64*cos(time*.81)
 	place.cat.position.y=.112+.039*abs(sin(time*8))
 	place.cat.rotation.y=0 if sin(time*.81)>0 else PI
-	if place.cat.visible and abs(place.cat.position.x-g.actor.position.x)<.34 and g.actor.position.z>1.51 and time-last_cat>4:
+	if place.cat.visible and abs(place.cat.position.x-g.actor.position.x)<.34 and absf(place.cat.position.z-g.actor.position.z)<.44 and time-last_cat>4:
 		last_cat=time
 		g.actor.drop("hat")
 		g.noise()
@@ -123,21 +123,20 @@ func play(dt,down,tuck):
 	world.y+=g.offset_y
 	var obj=key()
 	var node=place.pieces.get(obj)
-	var can_reach=origin.distance_to(focus())<1.42
 	g.target=origin+(world-origin).limit_length(1.02) if not tuck else origin+Vector3(0,-.31,.26)
 	if down and not was_held and not tuck:
-		if obj=="wave" or cursor.distance_to(g.cam.unproject_position(focus()))<63:
-			if can_reach or obj=="wave":
-				g.holding=true
-				start=cursor
-				previous=cursor
-				g.momentum=Vector3.ZERO
-				g.offset_y=0
-				if obj=="hand":
-					shake_time=0
-					progress=0
-			else:
-				g.notice("Step closer or swap hands with Q.")
+		var grip: int = 2 if obj == "wave" else g.grip_state(focus(), 63.0, focus(), 1.42)
+		if grip == 2:
+			g.holding=true
+			start=cursor
+			previous=cursor
+			g.momentum=Vector3.ZERO
+			g.offset_y=0
+			if obj=="hand":
+				shake_time=0
+				progress=0
+		elif grip == 1:
+			g.notice("Step closer or swap hands with Q.")
 	was_held=down
 	g.actor.grasp_intent=float(g.holding)
 	if not g.holding:
@@ -292,6 +291,8 @@ func draw():
 		p=p.clamp(Vector2(44,163),Vector2(1108,642))
 		p.y-=47+6*sin(g.clock*4)
 		g.draw_colored_polygon(PackedVector2Array([p+Vector2(-11,-13),p+Vector2(11,-13),p]),g.GOLD)
+	if key() != "wave":
+		g.draw_grip(g.grip_state(focus(), 63.0, focus(), 1.42), focus())
 	var hint=HINTS[chapter][index]
 	if chapter==2:
 		var d = g.actor.global_position.distance_to(drop_zone() if g.holding else focus())

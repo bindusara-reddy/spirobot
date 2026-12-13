@@ -40,7 +40,11 @@ var hold_time = 0.
 var input_pose = 0.
 var policy_calls = 0
 var shadow=MeshInstance3D.new()
-var camera_ready=false
+var camera_ready := false
+var camera_center := Vector3.ZERO
+var wide_view := false
+const READY_GRIP = Color("a8edb0")
+const LEVER_TOP = Vector3(.619, 1.5, .472)
 var sfx = preload("res://story/foley.gd").new()
 var chores = preload("res://story/chores.gd").new()
 var chapter = 0
@@ -293,8 +297,11 @@ func _input(e):
 				notice("Walk back to your hat, then press Tab")
 			actor.equip("hat")
 			actor.equip("coat")
-		if e.keycode == KEY_Q:
+		if e.physical_keycode == KEY_Q and not holding:
 			actor.active_arm = 1-actor.active_arm
+		if e.physical_keycode == KEY_C:
+			wide_view = not wide_view
+			notice("Wide view  •  C to return" if wide_view else "Follow view  •  C for wide view")
 	if ankle_mode and e is InputEventMouseButton and e.button_index in [1,2]:
 		if e.pressed:
 			step_side = e.button_index-1
@@ -305,13 +312,31 @@ func _input(e):
 			foot_motion=Vector2.ZERO
 		return
 	if e is InputEventMouseButton and e.pressed:
-		if e.button_index == MOUSE_BUTTON_RIGHT:
+		if e.button_index == MOUSE_BUTTON_RIGHT and not holding:
 			actor.active_arm = 1-actor.active_arm
 		if e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			offset_y = clampf(offset_y+(.08 if e.button_index==4 else -.08),-.2,.55)
 
 func item():
 	return room.pot if stage==3 else (room.handle if stage==1 else room.mug)
+
+func grip_state(aim_point: Vector3, radius: float, reach_point: Vector3, reach: float) -> int:
+	if cam.is_position_behind(aim_point) or cursor.distance_to(cam.unproject_position(aim_point)) >= radius:
+		return 0
+	return 2 if actor.arms[actor.active_arm].global_position.distance_to(reach_point) < reach else 1
+
+func kitchen_grip_state() -> int:
+	var center: Vector3 = item().position
+	return grip_state(center + Vector3.UP * (0.0 if stage == 1 else .1), 54.0, center, 1.36)
+
+func draw_grip(state: int, point: Vector3):
+	if state == 0 or holding or ankle_mode or Input.is_physical_key_pressed(KEY_SPACE):
+		return
+	var pixel = cam.unproject_position(point)
+	draw_arc(pixel, 16.0, 0.0, TAU, 32, INK, 5.0, true)
+	draw_arc(pixel, 16.0, 0.0, TAU, 32, READY_GRIP if state == 2 else GOLD, 2.0, true)
+	if state == 1:
+		text_at(pixel.x + 22, pixel.y + 6, "Move closer", 18, GOLD)
 
 func goal():
 	if stage==0: return room.pad
@@ -411,21 +436,26 @@ func play(dt,pressed,tuck):
 		return
 	var grab_edge = pressed and not previous_grip
 	previous_grip = pressed
-	if grab_edge and not holding and stage!=2 and not tuck:
-		if cursor.distance_to(cam.unproject_position(item().position+Vector3.UP*(0 if stage==1 else .1)))<54:
-			if origin.distance_to(item().position)<1.36:
-				holding = true
-				momentum = Vector3.ZERO
-				grabbed_y = cursor.y
-				offset_y = 0
-			else:
-				notice("Move closer with WASD or swap arms with Q")
+	if grab_edge and not holding and stage != 2 and not tuck:
+		var grip = kitchen_grip_state()
+		if grip == 2:
+			holding = true
+			momentum = Vector3.ZERO
+			if stage == 1:
+				grabbed_y = cursor.y - cam.unproject_position(LEVER_TOP).y
+			offset_y = 0
+		elif grip == 1:
+			notice("Move closer with WASD or swap arms with Q")
 	target = origin+Vector3(0,-.38,.28)
 	if not tuck:
 		target = origin+origin.direction_to(point)*minf(.98,origin.distance_to(point))
 	if holding:
 		if stage==1:
-			room.handle.position.y = clampf(1.5-(cursor.y-grabbed_y)/200+offset_y,1.24,1.5)
+			# Measure the pull against the lever so camera motion cannot move it.
+			var top = cam.unproject_position(LEVER_TOP).y
+			var bottom = cam.unproject_position(LEVER_TOP - Vector3.UP * .26).y
+			var pull = (cursor.y - top - grabbed_y) / maxf(bottom - top, 1.0)
+			room.handle.position.y = clampf(1.5 - .26 * pull + offset_y, 1.24, 1.5)
 			target = room.handle.position
 			if target.y<1.3:
 				stage = 2
@@ -543,6 +573,9 @@ func balance(dt):
 		noise()
 		notice("Easy there! Tab to retrieve your hat.")
 
+func movement_key(physical: Key, arrow: Key) -> int:
+	return int(Input.is_physical_key_pressed(physical) or Input.is_key_pressed(arrow))
+
 func _physics_process(dt):
 	if testing or choosing or loading_next != -2:
 		actor.walking=Vector2.ZERO
@@ -565,8 +598,15 @@ func _physics_process(dt):
 	var focus = chores.focus() if chapter else item().position
 	var dropping = chores.drop_zone() if chapter else goal()
 	acting.update(dt,cam,cursor if started else cam.unproject_position(focus),focus if not holding else dropping,watched)
-	var walk = Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
-	var pressed = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_E)
+	var input_direction = Vector2(
+		movement_key(KEY_D, KEY_RIGHT) - movement_key(KEY_A, KEY_LEFT),
+		movement_key(KEY_S, KEY_DOWN) - movement_key(KEY_W, KEY_UP)
+	).limit_length()
+	var right = cam.global_basis.x
+	var screen_right = Vector2(right.x, right.z).normalized()
+	var screen_down = Vector2(-screen_right.y, screen_right.x)
+	var walk = screen_right * input_direction.x + screen_down * input_direction.y
+	var pressed = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_physical_key_pressed(KEY_E)
 	var tuck = Input.is_key_pressed(KEY_SPACE)
 	if replay:
 		walk=sample[0]
@@ -575,7 +615,7 @@ func _physics_process(dt):
 		pressed=false
 		if step_side>=0:
 			foot_motion=((cursor-foot_start)/136.).limit_length()
-			walk=foot_motion
+			walk=screen_right * foot_motion.x + screen_down * foot_motion.y
 	if walk or pressed: started = true
 	actor.walking = walk*(.34 if Input.is_key_pressed(KEY_SHIFT) or tuck else 1.)
 	if not chapter:
@@ -585,12 +625,10 @@ func _physics_process(dt):
 		actor.position.z=clampf(actor.position.z,-1.64,4.88)
 		room.shop.update(self,dt)
 	else:
-		actor.position.x = clampf(actor.position.x,-2.13,2.18)
-		actor.position.z = clampf(actor.position.z,.98,3.08)
-		if not chapter and actor.position.x>1.38 and actor.position.z<2.288:
-			if actor.position.x<1.46: actor.position.x=1.38
-			else: actor.position.z=2.288
-	offset_y = clampf(offset_y+dt*(int(Input.is_key_pressed(KEY_R))-int(Input.is_key_pressed(KEY_F))),-.3,.55)
+		var side_limit = 3.64 if not chapter else 3.42
+		actor.position.x = clampf(actor.position.x, -side_limit, side_limit)
+		actor.position.z = clampf(actor.position.z, .98, 4.22)
+	offset_y = clampf(offset_y+dt*(int(Input.is_physical_key_pressed(KEY_R))-int(Input.is_physical_key_pressed(KEY_F))),-.3,.55)
 	if started:
 		var before = watched
 		var grip = holding
@@ -627,43 +665,43 @@ func _physics_process(dt):
 	queue_redraw()
 
 func frame_view(dt):
-	var p=actor.position
-	var angle=[-.14,.33,.15,.05,.23][chapter]
-	var distance=[4.34,4.68,4.09,4.34,4.52][chapter]
-	var center=Vector3(p.x*.38,1.014,.63+(p.z-1.)*.45)
-	var high=1.65
+	var player: Vector3 = actor.position
+	var angle: float = [.57, .33, .15, .05, .23][chapter]
+	var distance: float = [4.55, 4.65, 4.45, 4.55, 4.65][chapter]
+	var height := 2.03
+	var focus: Vector3 = chores.focus() if chapter else item().position
 	if not chapter:
-		angle=lerpf(.58,-.19,clampf((p.x+1.86)/4.1,0.,1.))
-		center=Vector3(p.x*.55+.185,1.09,.54+(p.z-1.)*.48)
-		distance=4.17
-		high=1.42
-		if stage==1:
-			angle=.629
-			high=1.92
-		if stage in [2,3] or (stage==4 and not holding):
-			angle=.996
-			center=Vector3(p.x*.42,1.096,.725)
-			high=2.04
-			distance=3.43
-		if stage==4 and holding:
-			angle=lerpf(.97,-.306,smoothstep(-.18,1.14,p.x))
-			center=Vector3(p.x*.53+.91,1.1,1.44)
-			distance=lerpf(3.62,4.83,smoothstep(.18,.85,p.x))
-			high=2.06
-	if chapter==3:angle=.05
-	if chapter==2:
-		high=2.19
-		center=Vector3(p.x*.7,.946,p.z-.39)
-		angle=-.19+p.x*.041
-		if started:
-			var mark=chores.drop_zone() if holding else chores.focus()
-			center+=(mark-center).limit_length(1.42)*.36
-	var from=center+Vector3(sin(angle)*distance,high,cos(angle)*distance)
-	if not chapter: from.x=clampf(from.x,-3.79,3.79)
-	var blend=1.-exp(-dt*3.6) if camera_ready else 1.
-	cam.position=cam.position.lerp(from,blend)
-	cam.rotation=cam.rotation.lerp(Transform3D(Basis.IDENTITY,from).looking_at(center,Vector3.UP).basis.get_euler(),blend)
-	camera_ready=true
+		if stage in [1, 2, 3]:
+			angle = .57
+			height = 2.07
+		elif stage == 4:
+			angle = -.12
+	if holding and not chapter and stage != 1:
+		focus = goal()
+	elif holding and chapter:
+		focus = chores.drop_zone()
+
+	var player_center = player + Vector3.UP * 1.03
+	var separation = Vector2(focus.x - player.x, focus.z - player.z).length()
+	var task_weight = 1.0 - smoothstep(1.4, 4.0, separation)
+	var look_ahead: Vector3 = actor.velocity.limit_length(1.65) * .24
+	var center = player_center + (focus - player_center).limit_length(1.65) * (.49 * task_weight)
+	center += look_ahead * (1.0 - .7 * task_weight)
+	var base_fov = 48.0 if chapter != 2 else 54.0
+	var desired_fov = base_fov + smoothstep(1.1, 3.2, separation) * 6.0 + (9.0 if wide_view else 0.0)
+	if wide_view:
+		height += .58
+		distance += .48
+
+	var from = center + Vector3(sin(angle) * distance, height, cos(angle) * distance)
+	from.x = clampf(from.x, -3.67, 3.67)
+	var position_blend = 1.0 - exp(-dt * 5.2) if camera_ready else 1.0
+	var aim_blend = 1.0 - exp(-dt * 6.4) if camera_ready else 1.0
+	cam.position = cam.position.lerp(from, position_blend)
+	camera_center = camera_center.lerp(center, aim_blend)
+	cam.look_at(camera_center, Vector3.UP)
+	cam.fov = lerpf(cam.fov, desired_fov, position_blend)
+	camera_ready = true
 
 const LETTER=preload("res://art/BarlowCondensed-SemiBold.ttf")
 const HEAD=preload("res://art/Bangers-Regular.ttf")
@@ -759,7 +797,7 @@ func _draw():
 				Vector2(br.position.x+br.size.x-8, br.position.y+br.size.y-2), Vector2(br.position.x-6, br.position.y+br.size.y)
 			]), Color("e04726") if bh else Color("183454"))
 			text_at(br.position.x+18, br.position.y+32, btn_labels[b], 21, Color("fffdf6") if bh else PAPER)
-		text_at(256,634,"WASD  Walk    Hold click  Reach    Q  Swap    Shift  Slow    Space  Tuck    Tab  Disguise",18,Color("c9b99b"))
+		text_at(256,634,"WASD / Arrows  Walk    Click / E  Grab    Q  Swap    C  Wide    Shift  Slow    Tab  Disguise",18,Color("c9b99b"))
 		return
 	if lost or stage==5:
 		draw_rect(Rect2(0,0,1152,720),Color(.07,.04,.1,.68))
@@ -784,9 +822,10 @@ func _draw():
 		draw_set_transform(Vector2.ZERO)
 	var help = ["Grab the orange mug. Set it on the green coaster.","Pull down on the gold lever.","Brewing…","Hold the pot over the cup   %d%%"%int(fill*100),"Walk right with the cup and serve it on the tray."][stage]
 	if not started:
-		help = "WASD   Walk       Hold click   Grab       T   Footwork       Esc   Chapters"
+		help = "WASD / Arrows   Walk     Hold click / E   Grab     C   Wide view     T   Footwork"
 	hint_line(warning if warning_time>0 else help)
 	if stage!=2:
+		draw_grip(kitchen_grip_state(), item().position + Vector3.UP * (0.0 if stage == 1 else .1))
 		var point = goal() if holding else item().position+Vector3.UP*.17
 		var p = cam.unproject_position(point)
 		if p.is_finite():

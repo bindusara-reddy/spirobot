@@ -48,9 +48,9 @@ func _ready():
 	details()
 	tray=Vector3(2.213,.932,1.731)
 	pad=Vector3(-.469,.976,.314)
-	fixed(Vector3(0,-.088,1.06),Vector3(10,.14,8.7),"624b44")
+	fixed(Vector3(0,-.088,2.2),Vector3(10,.14,11),"624b44")
 	for i in 16:
-		for j in 13:
+		for j in 17:
 			var x=(i-7.5)*.574
 			var z=(j-4.5)*.574
 			box(x,-.021,z,.572,.039,.572,"c68c62" if (i+j)%2 else "efc591")
@@ -59,10 +59,10 @@ func _ready():
 	# Mint and cream wallpaper, dado and picture rails.
 	box(0,1.814,-2.287,9.61,4.32,.178,"f8d687")
 	for side in [-1,1]:
-		box(side*4.33,1.628,.84,.139,4.58,6.27,"f7d491")
-		box(side*4.201,.564,.84,.101,1.129,6.27,SAGE)
-		box(side*4.189,1.168,.84,.201,.09,6.27,IVORY)
-		for j in 25:
+		box(side*4.33,1.628,1.98,.139,4.58,8.55,"f7d491")
+		box(side*4.201,.564,1.98,.101,1.129,8.55,SAGE)
+		box(side*4.189,1.168,1.98,.201,.09,8.55,IVORY)
+		for j in 35:
 			box(side*4.25,2.225,-2.09+j*.241,.026,2.092,.051,"eab97c")
 	for j in 28:
 		var x=-4.31+.317*j
@@ -139,7 +139,19 @@ func _ready():
 	box(-1.713,.965,.249,1.049,.02,.674,"ce6148")
 	for j in 11:
 		box(-2.181+j*.091,.98,.25,.034,.008,.661,"ea966d")
-	mug=cup(-1.477,.34,.242,"e74a1f")
+	mug=Node3D.new()
+	add_child(mug)
+	mug.position=Vector3(-1.477,.96,.34)
+	var ceramic = F.turned(mug, Vector3.ZERO, [
+		[0.0, .012], [.088, .012], [.105, .028], [.121, .166], [.123, .198],
+		[.109, .204], [.102, .189], [.089, .044], [0.0, .044]
+	], "e74a1f", .93)
+	ceramic.material_override.roughness = .29
+	var lip = F.make(mug, Vector3.UP * .197, Vector3(.124, .111, 0), IVORY, "ring")
+	lip.rotation.x = 0
+	lip.scale.z = .93
+	var handle_mesh = F.make(mug, Vector3(.135, .113, 0), Vector3(.076, .051, 0), "e74a1f", "ring")
+	handle_mesh.scale.y = 1.19
 	for i in 5:
 		F.oval(mug,Vector3(.109*cos(.25+i*.511),.1,.109*sin(.25+i*.511)),Vector3(.04,.04,.04),IVORY)
 	drink=F.make(mug,Vector3(0,.207,0),Vector3(.217,.014,.217),"4e2c1f","tube")
@@ -202,6 +214,11 @@ func _ready():
 		box(x,3.229,1.077,.023,1.182,.023,FINE)
 		F.turned(self,Vector3(x,2.669,1.077),[[0,0],[.341,0],[.34,.045],[.242,.178],[.074,.26],[.055,.302],[0,.31]],POPPY)
 		oval(x,2.673,1.077,.148,.133,.148,"ffe081")
+	# A woven runner marks the wider aisle between the worktop and breakfast nook.
+	for layer in 3:
+		box(-.43,.005+layer*.004,3.21,2.86-layer*.13,.006,1.28-layer*.13,["304c58","e8b876","36776d"][layer])
+	for stripe in 8:
+		box(-1.5+stripe*.30,.019,3.21,.022,.004,1.01,"70a395")
 	for i in 4:
 		var p=Vector3(-2.329+.153*i,1.146,.314+.144*sin(i))
 		loose(p)
@@ -219,7 +236,9 @@ func loose(p):
 	add_child(body)
 	F.collider(body,Vector3.ZERO,Vector3(.127,.184,.121))
 	F.make(body,Vector3.ZERO,Vector3(.133,.183,.133),["a0433c","287269","e49d2c"][physics.size()%3],"tube")
-	F.make(body,Vector3.ZERO,Vector3(.138,.064,.138),IVORY,"tube")
+	F.make(body,Vector3.ZERO,Vector3(.138,.099,.138),IVORY,"tube")
+	F.make(body,Vector3(0,.012,.072),Vector3(.026,.020,0),"2f5d55","ring")
+	F.make(body,Vector3(0,-.032,.072),Vector3(.066,.009,.006),WOOD)
 	F.make(body,Vector3.UP*.103,Vector3(.137,.036,.137),WOOD,"tube")
 	physics.append(body)
 func update(g,dt):
