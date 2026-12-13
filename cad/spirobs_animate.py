@@ -1,7 +1,7 @@
-# SpiRobs curl animation -- run inside Blender
-# exec(open(os.path.expanduser('~/skunkworks/spirobot/spirobs_animate.py')).read())
+# SpiRobs 3-String 3D Omnidirectional Curl & Sweep animation -- run inside Blender
+# blender -b --python cad/spirobs_animate.py
 import bpy, os, json, math
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Vector, Quaternion
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..")) if "__file__" in globals() else os.path.expanduser("~/skunkworks/spirobot")
 CAD_DIR = os.path.join(ROOT, "cad")
@@ -11,6 +11,8 @@ S = 0.01                      # mm -> scene units
 FPS, END = 30, 240
 rig = json.load(open(os.path.join(DIR, "rig.json")))
 N = rig["N"]
+N_CAB = rig.get("n_cables", 3)
+CABLE_ANGLES = [math.radians(a) for a in rig.get("cable_angles_deg", [0.0, 120.0, 240.0])]
 MAXA = math.radians(rig["max_joint_deg"])
 
 # ---------- clean scene ----------
@@ -24,7 +26,7 @@ for coll in (
         if b.users == 0:
             coll.remove(b)
 
-def imp(name, smooth_angle_deg=None):
+def imp(name, smooth_angle_deg=32):
     p = os.path.join(DIR, name + ".obj")
     bpy.ops.wm.obj_import(filepath=p, forward_axis="Y", up_axis="Z", global_scale=S)
     o = bpy.context.selected_objects[0]
@@ -77,60 +79,72 @@ def smooth_keys(obj):
             kp.handle_left_type = "AUTO_CLAMPED"
             kp.handle_right_type = "AUTO_CLAMPED"
 
-# ---------- base, spools, links ----------
-base = imp("Base", smooth_angle_deg=35)
+def smoothstep(x):
+    x = max(0.0, min(1.0, x))
+    return x * x * (3.0 - 2.0 * x)
+
+# ---------- base, 3 spoked spools at 120 deg, 22 conical links ----------
+base = imp("Base", smooth_angle_deg=34)
 base.data.materials.append(mat("Housing", (0.07, 0.075, 0.09), 0.25, 0.45))
 
-spool_centers = rig.get("spool_centers", [[-14.0, 0.0, -19.5], [14.0, 0.0, -19.5]])
-spool_r = rig.get("spool_radius", 6.5) * S
-spools = [imp("Spool%d" % k, smooth_angle_deg=32) for k in range(2)]
+spool_centers = rig["spool_centers"]
+spool_axes = rig["spool_axes"]
+spool_r = rig["spool_radius"] * S
+spools = [imp("Spool%d" % k, smooth_angle_deg=32) for k in range(N_CAB)]
 alu = mat("Aluminium", (0.86, 0.87, 0.90), 0.85, 0.22)
 for k, sp in enumerate(spools):
     c = Vector(spool_centers[k]) * S
     sp.data.transform(Matrix.Translation(-c))
     sp.location = c
+    sp.rotation_mode = "AXIS_ANGLE"
+    ax = spool_axes[k]
+    sp.rotation_axis_angle = (0.0, ax[0], ax[1], ax[2])
     sp.data.materials.append(alu)
 
 links, parent = [], base
 for i in range(N):
-    o = imp("Link%02d" % i, smooth_angle_deg=35 if i == N - 1 else None)
+    o = imp("Link%02d" % i, smooth_angle_deg=36)
     p = Vector(rig["pivots"][i]) * S
     o.data.transform(Matrix.Translation(-p))
     o.location = p
+    o.rotation_mode = "QUATERNION"
     t = i / (N - 1)
-    o.data.materials.append(mat("Link%02d" % i, (0.95, 0.42 - 0.22 * t, 0.06 + 0.25 * t), 0.0, 0.35))
+    o.data.materials.append(mat("Link%02d" % i, (0.95, 0.42 - 0.22 * t, 0.06 + 0.25 * t), 0.0, 0.34))
     bpy.context.view_layer.update()
     o.parent = parent
     o.matrix_parent_inverse = parent.matrix_world.inverted()
     links.append(o)
     parent = o
 
-# ---------- animated actuation cables (native HOOK modifiers) ----------
+# ---------- 3 animated actuation cables at 0, 120, 240 deg (HOOK modifiers) ----------
 scn = bpy.context.scene
-cable_mat = mat("Tendon", (0.12, 0.14, 0.17), 0.75, 0.32)
-base_top_z = rig.get("base_top_z", -4.775) * S
-base_hole_x = rig.get("base_hole_x", 14.4) * S
-link_hole_x = rig.get("link_hole_x", [0.36 * 40.0 * (rig["q"] ** (i + 0.5)) for i in range(N)])
-link_z_bot = rig.get("link_z_bot", [rig["pivots"][i][2] + 4.0 for i in range(N)])
-link_z_top = rig.get("link_z_top", [rig["pivots"][i][2] + 18.0 for i in range(N)])
+cable_mat = mat("Tendon", (0.14, 0.16, 0.20), 0.80, 0.28)
+base_top_z = rig["base_top_z"] * S
+base_hole_r = rig["base_hole_r"] * S
+link_r_bot = rig["link_hole_r_bot"]
+link_r_top = rig["link_hole_r_top"]
+link_z_bot = rig["link_z_bot"]
+link_z_top = rig["link_z_top"]
 
 anchor_coll = bpy.data.collections.new("CableAnchors")
 scn.collection.children.link(anchor_coll)
 
-cable_anchors = [[], []]   # per-side list of anchor empties (for exact tendon length measurement)
-for k, sx in enumerate((-1, 1)):
+cable_anchors = [[] for _ in range(N_CAB)]
+for k, ang in enumerate(CABLE_ANGLES):
+    ca, sa = math.cos(ang), math.sin(ang)
     sp_c = Vector(spool_centers[k]) * S
+    # Spool drum inner tangent near base_hole_r
     pts = [
-        # (world_pos, parent_obj, radius_factor)
-        (Vector((sx * base_hole_x, 0.0, sp_c.z + spool_r * 0.75)), base, 1.0),
-        (Vector((sx * base_hole_x, 0.0, base_top_z)), base, 1.0),
+        (Vector((base_hole_r * ca, base_hole_r * sa, sp_c.z + spool_r * 0.65)), base, 1.0),
+        (Vector((base_hole_r * ca, base_hole_r * sa, base_top_z)), base, 1.0),
     ]
     for i in range(N):
         t = i / (N - 1)
-        rf = 1.0 - 0.62 * t    # tapers from ~0.52 mm at base down to ~0.20 mm at tip
-        xh = sx * link_hole_x[i] * S
-        pts.append((Vector((xh, 0.0, link_z_bot[i] * S)), links[i], rf))
-        pts.append((Vector((xh, 0.0, link_z_top[i] * S)), links[i], rf))
+        rf = 1.0 - 0.60 * t
+        rb = link_r_bot[i] * S
+        rt = link_r_top[i] * S
+        pts.append((Vector((rb * ca, rb * sa, link_z_bot[i] * S)), links[i], rf))
+        pts.append((Vector((rt * ca, rt * sa, link_z_top[i] * S)), links[i], rf))
 
     cd = bpy.data.curves.new("Cable%d" % k, "CURVE")
     cd.dimensions = "3D"
@@ -143,7 +157,7 @@ for k, sx in enumerate((-1, 1)):
         spl.points[idx].co = (pos.x, pos.y, pos.z, 1.0)
         spl.points[idx].radius = rf
 
-    co = bpy.data.objects.new("Cable_%s" % ("Left" if k == 0 else "Right"), cd)
+    co = bpy.data.objects.new("Cable_%d" % k, cd)
     scn.collection.objects.link(co)
     co.data.materials.append(cable_mat)
 
@@ -162,25 +176,37 @@ for k, sx in enumerate((-1, 1)):
         hm.vertex_indices_set([idx])
         hm.matrix_inverse = Matrix.Translation(-pos)
 
-anchor_coll.hide_viewport = True
-anchor_coll.hide_render = True
-
-# ---------- animation: tip curls first, then releases ----------
+# ---------- 3D omnidirectional animation: curl -> 360 deg azimuthal sweep -> uncurl ----------
 scn.render.fps = FPS
 scn.frame_start, scn.frame_end = 1, END
 
-def key(o, f, ang):
-    o.rotation_euler = (0, ang, 0)
-    o.keyframe_insert("rotation_euler", index=1, frame=f)
+sample_frames = sorted(set(list(range(1, END + 1, 3)) + [END]))
+for f in sample_frames:
+    # Azimuthal sweep around 3D space (0 -> 2*pi during frames 90..175)
+    phi = 2.0 * math.pi * smoothstep((f - 90.0) / 85.0)
+    bend_axis = Vector((-math.sin(phi), math.cos(phi), 0.0))
+    for j, o in enumerate(links):
+        lag = N - 1 - j
+        c_on = smoothstep((f - (10.0 + lag * 1.8)) / 36.0)
+        c_off = smoothstep((f - (178.0 + j * 1.1)) / 34.0)
+        ang_j = MAXA * max(0.0, c_on - c_off)
+        # Joint 0 bends in world azimuth phi; child joints continue curving in the same plane
+        # (local +Y axis bends in plane phi=0, so joint 0 sets azimuth and child joints keep bend_axis=(0,1,0)
+        #  OR rotating joint 0 around Z by phi then bending around Y keeps zero twist along the links!)
+        if j == 0:
+            q_az = Quaternion(Vector((0.0, 0.0, 1.0)), phi)
+            q_b = Quaternion(Vector((0.0, 1.0, 0.0)), ang_j)
+            # Bending around (-sin phi, cos phi, 0) without twisting the arm:
+            o.rotation_quaternion = Quaternion(bend_axis, ang_j)
+        else:
+            # Because parent frame rotated by bend_axis (no twist), child's local bend_axis is identical!
+            o.rotation_quaternion = Quaternion(bend_axis, ang_j)
+        o.keyframe_insert("rotation_quaternion", frame=f)
 
-for j, o in enumerate(links):
-    lag = N - 1 - j
-    c0 = 15 + lag * 2.5;  c1 = c0 + 45      # curl (tip first)
-    u0 = 150 + j * 1.6;   u1 = u0 + 40      # uncurl (base first)
-    key(o, 1, 0); key(o, c0, 0); key(o, c1, MAXA); key(o, u0, MAXA); key(o, u1, 0); key(o, END, 0)
+for o in links:
     smooth_keys(o)
 
-# Physically coupled spool rotation from exact frame-by-frame tendon length delta
+# Physically coupled rotation of all 3 spools from exact frame-by-frame tendon length deltas
 def tendon_length(k):
     emps = cable_anchors[k]
     tot = 0.0
@@ -193,23 +219,26 @@ def tendon_length(k):
 
 scn.frame_set(1)
 bpy.context.view_layer.update()
-L0 = [tendon_length(0), tendon_length(1)]
+L0 = [tendon_length(k) for k in range(N_CAB)]
 
-sample_frames = sorted(set([1, 15] + list(range(20, 230, 6)) + [120, 150, 225, END]))
 for f in sample_frames:
     scn.frame_set(f)
     bpy.context.view_layer.update()
     for k, sp in enumerate(spools):
-        dl = tendon_length(k) - L0[k]     # >0 when outer tendon lengthens, <0 when inner shortens
-        # Positive Y rotation (clockwise from front) pays out left (-X) and winds in right (+X)
-        ang = (dl / spool_r) if k == 0 else (-dl / spool_r)
-        sp.rotation_euler = (0, ang, 0)
-        sp.keyframe_insert("rotation_euler", index=1, frame=f)
+        dl = tendon_length(k) - L0[k]
+        ang = -dl / spool_r
+        ax = spool_axes[k]
+        sp.rotation_axis_angle = (ang, ax[0], ax[1], ax[2])
+        sp.keyframe_insert("rotation_axis_angle", frame=f)
+
 for sp in spools:
     smooth_keys(sp)
 
+anchor_coll.hide_viewport = True
+anchor_coll.hide_render = True
+
 # ---------- stage & dynamic camera ----------
-bpy.ops.mesh.primitive_plane_add(size=30, location=(0, 0, rig.get("base_bot_z", -34.0) * S))
+bpy.ops.mesh.primitive_plane_add(size=30, location=(0, 0, rig["base_bot_z"] * S))
 floor = bpy.context.object; floor.name = "Floor"
 floor.data.materials.append(mat("Floor", (0.64, 0.66, 0.70), 0.0, 0.55))
 
@@ -221,15 +250,14 @@ tc = cam.constraints.new("TRACK_TO"); tc.target = target
 tc.track_axis = "TRACK_NEGATIVE_Z"; tc.up_axis = "UP_Y"
 scn.camera = cam
 
-# Smooth camera framing: stays tall while tip curls (1..60), pushes in as base bends (60..115),
-# holds curled hero view (115..150), then pulls back as base uncurls (150..190)
+# Elevated 3/4 view showing all 3 spools, 3 cables at 120 deg, and the full 3D spiral sweep
 cam_keys = [
-    (1,   (0.18, 0.0, 0.88), (1.05, -6.5, 1.65)),
-    (60,  (0.18, 0.0, 0.88), (1.05, -6.5, 1.65)),
-    (115, (0.34, 0.0, 0.18), (0.72, -3.5, 0.95)),
-    (150, (0.34, 0.0, 0.18), (0.72, -3.5, 0.95)),
-    (190, (0.18, 0.0, 0.88), (1.05, -6.5, 1.65)),
-    (END, (0.18, 0.0, 0.88), (1.05, -6.5, 1.65)),
+    (1,   (0.05, 0.0, 0.85), (1.8, -6.2, 2.2)),
+    (50,  (0.05, 0.0, 0.85), (1.8, -6.2, 2.2)),
+    (95,  (0.10, 0.0, 0.22), (1.4, -3.9, 1.75)),
+    (175, (0.10, 0.0, 0.22), (1.4, -3.9, 1.75)),
+    (215, (0.05, 0.0, 0.85), (1.8, -6.2, 2.2)),
+    (END, (0.05, 0.0, 0.85), (1.8, -6.2, 2.2)),
 ]
 for f, tloc, cloc in cam_keys:
     target.location = tloc; target.keyframe_insert("location", frame=f)
@@ -243,9 +271,9 @@ def light(name, loc, energy, size, rgb=(1, 1, 1), aim=None):
     c = o.constraints.new("TRACK_TO"); c.target = aim or target
     c.track_axis = "TRACK_NEGATIVE_Z"; c.up_axis = "UP_Y"
 
-light("Key", (3.2, -4.2, 4.0), 950, 3.0)
-light("Fill", (-4.0, -3.2, 2.0), 300, 4.0, (0.84, 0.90, 1.0))
-light("CavityFill", (0.0, -2.5, -0.05), 45, 1.2, (0.95, 0.97, 1.0), aim=base)
+light("Key", (3.2, -4.2, 4.2), 950, 3.0)
+light("Fill", (-4.0, -3.2, 2.0), 320, 4.0, (0.84, 0.90, 1.0))
+light("CavityFill", (0.8, -2.5, 0.15), 55, 1.2, (0.95, 0.97, 1.0), aim=base)
 light("Rim", (-1.0, 4.0, 4.0), 650, 2.2)
 
 world = scn.world or bpy.data.worlds.new("World"); scn.world = world
@@ -259,9 +287,10 @@ for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
     except TypeError:
         pass
 scn.render.resolution_x, scn.render.resolution_y = 1280, 720
+os.makedirs(MEDIA_DIR, exist_ok=True)
 scn.render.filepath = os.path.join(MEDIA_DIR, "spirobs_curl_")
 try:
-    scn.render.image_settings.media_type = "VIDEO"      # Blender 5.x
+    scn.render.image_settings.media_type = "VIDEO"
 except Exception:
     pass
 scn.render.image_settings.file_format = "FFMPEG"
@@ -275,10 +304,10 @@ except Exception:
 
 scn.frame_set(1)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(CAD_DIR, "spirobs_anim.blend"))
-print("SpiRobs animation ready:", N, "links,", END, "frames")
+print("SpiRobs 3-string animation ready:", N, "links,", N_CAB, "cables,", END, "frames")
 
-def preview(frames=(1, 60, 115, 190)):
-    """Render a few PNG stills to check the motion before the full video."""
+def preview(frames=(1, 85, 130, 160), out_dir=None):
+    out_dir = out_dir or CAD_DIR
     r = scn.render; fmt = r.image_settings.file_format; fp = r.filepath
     try:
         r.image_settings.media_type = "IMAGE"
@@ -286,7 +315,7 @@ def preview(frames=(1, 60, 115, 190)):
         pass
     r.image_settings.file_format = "PNG"; r.resolution_percentage = 50
     for f in frames:
-        scn.frame_set(f); r.filepath = os.path.join(DIR, "preview_%03d.png" % f)
+        scn.frame_set(f); r.filepath = os.path.join(out_dir, "preview3_%03d.png" % f)
         bpy.ops.render.render(write_still=True)
     try:
         r.image_settings.media_type = "VIDEO"

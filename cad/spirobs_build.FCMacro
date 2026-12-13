@@ -1,120 +1,180 @@
-# SpiRobs-style logarithmic-spiral cable gripper -- parametric FreeCAD build
-# Links shrink geometrically (ratio q = exp(-b*dtheta)), so when every joint
-# bends by the same angle the chain rolls up into a discrete log spiral.
+# SpiRobs 3-String (3-Cable) 3D Logarithmic-Spiral Robot -- parametric FreeCAD build
+# Axisymmetric conical frustum links shrink geometrically (q = exp(-b*dtheta)),
+# with a central circular elastic spine and 3 symmetric cable channels at 120 deg
+# driven by 3 spoked spools so the tentacle curls and sweeps omnidirectionally in 3D.
 import FreeCAD as App, Part, math, os, json
 import MeshPart
 
 # ---------------- parameters (mm) ----------------
-N      = 22          # number of links
-B      = 0.22        # log-spiral growth factor
-DTHETA = math.radians(30)
-W0     = 40.0        # base link width (curl plane, X)
-D0     = 24.0        # base link depth (Y)
-RATIO  = 0.62        # link pitch / width (self-similar)
-GAP    = 0.36        # gap fraction of pitch between links
-WEB    = 0.12        # hinge web width fraction
-HOLE_X = 0.36        # cable hole offset fraction of width
-ROOT   = os.path.abspath(os.path.join(os.path.dirname(__file__), "..")) if "__file__" in globals() else os.path.expanduser("~/skunkworks/spirobot")
+N       = 22          # number of tapered conical links
+B       = 0.22        # log-spiral growth factor
+DTHETA  = math.radians(30)
+D0      = 40.0        # base outer diameter (mm)
+RATIO   = 0.62        # link pitch / diameter (self-similar)
+GAP     = 0.36        # gap fraction of pitch between links
+CORE    = 0.16        # central circular elastic spine radius fraction
+HOLE_R  = 0.72        # radial fraction of the 3 cable channels (at 0, 120, 240 deg)
+N_CAB   = 3           # 3-string (3-cable) spatial actuation
+ROOT    = os.path.abspath(os.path.join(os.path.dirname(__file__), "..")) if "__file__" in globals() else os.path.expanduser("~/skunkworks/spirobot")
 CAD_DIR = os.path.join(ROOT, "cad")
-OUT    = os.path.join(ROOT, "game", "robot", "cad")
+OUT     = os.path.join(ROOT, "game", "robot", "cad")
 # -------------------------------------------------
 
 q  = math.exp(-B * DTHETA)
-L0 = RATIO * W0
-def zpos(s):  return L0 * (1 - q**s) / (1 - q)
-def wid(s):   return W0 * q**s
-def dep(s):   return D0 * q**s
+L0 = RATIO * D0
+R0 = D0 / 2.0
+def zpos(s): return L0 * (1.0 - q**s) / (1.0 - q)
+def rad(s):  return R0 * (q**s)
 
-def rect(z, w, d):
-    pts = [App.Vector(-w/2, -d/2, z), App.Vector(w/2, -d/2, z),
-           App.Vector(w/2,  d/2, z), App.Vector(-w/2, d/2, z)]
-    return Part.makePolygon(pts + [pts[0]])
+def cone_frustum(s0, s1, fr=1.0):
+    z0, z1 = zpos(s0), zpos(s1)
+    return Part.makeCone(rad(s0) * fr, rad(s1) * fr, z1 - z0, App.Vector(0, 0, z0))
 
-def frustum(s0, s1, fw=1.0):
-    return Part.makeLoft([rect(zpos(s0), wid(s0)*fw, dep(s0)),
-                          rect(zpos(s1), wid(s1)*fw, dep(s1))], True)
+def tilted_cyl(p0, p1, r):
+    d = p1 - p0
+    return Part.makeCylinder(r, d.Length, p0, d)
 
 doc = App.newDocument("SpiRobs")
+os.makedirs(CAD_DIR, exist_ok=True)
 os.makedirs(OUT, exist_ok=True)
-g0 = GAP / 2
+g0 = GAP / 2.0
+cable_angles = [k * 2.0 * math.pi / N_CAB for k in range(N_CAB)]
 links, pivots = [], []
 
 for i in range(N):
-    s0, s1 = i + g0, i + 1 - g0
-    body = frustum(s0, s1)
-    if i < N - 1:                       # flexible hinge web up to next link
-        body = body.fuse(frustum(s1, i + 1 + g0, WEB))
-    # rounded tip on last link
-    if i == N - 1:
-        r = wid(s1) / 2
-        tip = Part.makeCylinder(r, dep(s1), App.Vector(0, -dep(s1)/2, zpos(s1)), App.Vector(0, 1, 0))
-        body = body.fuse(tip)
-    # two cable channels (scaled safely inside top wall margin so tip links never blow out)
-    wm, zt = wid(i + 0.5), zpos(i + 1 + g0) + 1
-    x_hole = HOLE_X * wm
-    wall_margin = wid(s1) / 2 - x_hole
-    max_rh = max(0.16, min(wall_margin * 0.55, dep(s1) * 0.28))
-    rh = min(max(0.045 * wid(i), 0.20), max_rh)
-    for sx in (-1, 1):
-        x = sx * x_hole
-        body = body.cut(Part.makeCylinder(rh, zt - zpos(i) + 2,
-                                          App.Vector(x, 0, zpos(i) - 1)))
+    s0, s1 = i + g0, i + 1.0 - g0
+    body = cone_frustum(s0, s1, 1.0)
+    if i < N - 1:
+        # central circular elastic spine bridging omnidirectionally to next link
+        body = body.fuse(cone_frustum(s1, i + 1.0 + g0, CORE))
+    else:
+        # hemispherical rounded tip on last link
+        r_tip = rad(s1)
+        tip = Part.makeSphere(r_tip, App.Vector(0, 0, zpos(s1)))
+        # trim lower half below zpos(s1)
+        trim = Part.makeBox(r_tip * 4, r_tip * 4, r_tip * 2,
+                            App.Vector(-r_tip * 2, -r_tip * 2, zpos(s1) - r_tip * 2))
+        body = body.fuse(tip.cut(trim))
+
+    # 3 subtle inertia-reduction flutes midway between cables (60, 180, 300 deg)
+    # matching the scalloped 3D SpiRobs cross-section
+    if i < N - 2:
+        for k in range(N_CAB):
+            fa = cable_angles[k] + math.pi / N_CAB
+            r_flute = 0.24 * rad(i + 0.5)
+            r_pos0 = 1.12 * rad(s0)
+            r_pos1 = 1.12 * rad(s1)
+            p0 = App.Vector(r_pos0 * math.cos(fa), r_pos0 * math.sin(fa), zpos(s0) - 0.5)
+            p1 = App.Vector(r_pos1 * math.cos(fa), r_pos1 * math.sin(fa), zpos(s1) + 0.5)
+            body = body.cut(tilted_cyl(p0, p1, r_flute))
+
+    # 3 symmetric taper-aligned cable channels at 0, 120, 240 deg (never blow out rim)
+    wall_margin = (1.0 - HOLE_R) * rad(s1)
+    rh = min(max(0.09 * rad(i), 0.22), max(0.16, wall_margin * 0.58))
+    sa, sb = i - 0.15, i + 1.15
+    for ang in cable_angles:
+        ca, sa_sin = math.cos(ang), math.sin(ang)
+        p0 = App.Vector(HOLE_R * rad(sa) * ca, HOLE_R * rad(sa) * sa_sin, zpos(sa))
+        p1 = App.Vector(HOLE_R * rad(sb) * ca, HOLE_R * rad(sb) * sa_sin, zpos(sb))
+        body = body.cut(tilted_cyl(p0, p1, rh))
+
     body = body.removeSplitter()
     o = doc.addObject("Part::Feature", "Link%02d" % i)
     o.Shape = body
     links.append(o)
-    pivots.append([0.0, 0.0, zpos(i)])  # joint below link i (centre of web)
+    pivots.append([0.0, 0.0, zpos(i)])
 
-# base housing with back wall, axle shafts, and two spoked cable spools
-# Top face sits at zpos(-g0) so Joint 0 has the same symmetrical gap as Joints 1..N-1 (no Link00 clipping)
+# 3-bay cylindrical base housing with central hub, 3 pillars, 3 tangential axles, and 3 spoked spools
 z_base_top = zpos(-g0)
 z_base_bot = -34.0
+base_r = 34.0
+bay_z0 = -29.5
+bay_z1 = -9.5
 spool_z = -19.5
-spool_r = 6.5
-flange_r = 8.5
-axle_r = 2.4
+spool_ring_r = 19.5
+spool_r = 6.2
+flange_r = 8.2
+spool_w = 14.0
+axle_r = 2.2
+base_hole_r = HOLE_R * rad(0)
 
-base = Part.makeBox(64, 40, z_base_top - z_base_bot, App.Vector(-32, -20, z_base_bot))
-# front-open cavity leaving a 5 mm solid back wall (Y = +15..+20)
-base = base.cut(Part.makeBox(52, 37, 20.0, App.Vector(-26, -22, spool_z - 10.0)))
-base = base.fuse(frustum(-g0, g0, WEB))           # web into first link
-for sx in (-1, 1):
-    # horizontal axle pin anchored into the back wall
-    axle = Part.makeCylinder(axle_r, 26.5, App.Vector(sx * 14, -9.5, spool_z), App.Vector(0, 1, 0))
-    base = base.fuse(axle)
-    # cable guide hole through top plate
-    x = sx * HOLE_X * wid(0)
-    base = base.cut(Part.makeCylinder(max(0.045 * W0, 0.6), 10, App.Vector(x, 0, z_base_top - 8)))
-bo = doc.addObject("Part::Feature", "Base")
-bo.Shape = base.removeSplitter()
+base = Part.makeCylinder(base_r, z_base_top - z_base_bot, App.Vector(0, 0, z_base_bot))
+# Cut annular spool cavity leaving a central hub (r = 8.5 mm), top plate, and bottom plate
+ring_cut = Part.makeCylinder(base_r + 2.0, bay_z1 - bay_z0, App.Vector(0, 0, bay_z0))
+ring_cut = ring_cut.cut(Part.makeCylinder(8.5, bay_z1 - bay_z0 + 2.0, App.Vector(0, 0, bay_z0 - 1.0)))
+# Preserve 3 structural pillars at 60, 180, 300 deg between the 3 spool bays
+for k in range(N_CAB):
+    pa = cable_angles[k] + math.pi / N_CAB
+    pillar = Part.makeBox(base_r + 4.0, 7.0, bay_z1 - bay_z0 + 2.0,
+                          App.Vector(6.0, -3.5, bay_z0 - 1.0))
+    pillar.rotate(App.Vector(0, 0, 0), App.Vector(0, 0, 1), math.degrees(pa))
+    ring_cut = ring_cut.cut(pillar)
+base = base.cut(ring_cut)
 
+# Central circular elastic spine up into Link00
+base = base.fuse(cone_frustum(-g0, g0, CORE))
+
+# 3 tangential axle pins + 3 top-plate cable guide holes at 0, 120, 240 deg
+spool_centers = []
+spool_axes = []
 spools = []
-for k, sx in enumerate((-1, 1)):
-    cx = sx * 14.0
-    sp = Part.makeCylinder(spool_r, 16.0, App.Vector(cx, -8.0, spool_z), App.Vector(0, 1, 0))
-    sp = sp.fuse(Part.makeCylinder(flange_r, 1.8, App.Vector(cx, -8.0, spool_z), App.Vector(0, 1, 0)))
-    sp = sp.fuse(Part.makeCylinder(flange_r, 1.8, App.Vector(cx, 6.2, spool_z), App.Vector(0, 1, 0)))
-    # bore hole for axle
-    sp = sp.cut(Part.makeCylinder(axle_r + 0.25, 18.0, App.Vector(cx, -9.0, spool_z), App.Vector(0, 1, 0)))
-    # 4 radial spoke holes (one slightly larger index hole) so spool rotation is clearly visible
+for k, ang in enumerate(cable_angles):
+    ca, sa_sin = math.cos(ang), math.sin(ang)
+    # Tangent axis (perpendicular to radial direction in XY plane)
+    tx, ty = -sa_sin, ca
+    cx, cy = spool_ring_r * ca, spool_ring_r * sa_sin
+    spool_centers.append([cx, cy, spool_z])
+    spool_axes.append([tx, ty, 0.0])
+
+    # Horizontal axle spanning across the bay
+    axle_len = 24.0
+    a_start = App.Vector(cx - tx * axle_len * 0.5, cy - ty * axle_len * 0.5, spool_z)
+    axle = Part.makeCylinder(axle_r, axle_len, a_start, App.Vector(tx, ty, 0))
+    base = base.fuse(axle)
+
+    # Top-plate cable guide hole aligned right under Link00's channel
+    hx, hy = base_hole_r * ca, base_hole_r * sa_sin
+    base = base.cut(Part.makeCylinder(max(0.09 * R0, 0.6), 12.0,
+                                      App.Vector(hx, hy, z_base_top - 10.0)))
+
+    # Build spoked spool centered at (cx, cy, spool_z) along tangent axis (tx, ty, 0)
+    sp_axis = App.Vector(tx, ty, 0)
+    sp_start = App.Vector(cx - tx * spool_w * 0.5, cy - ty * spool_w * 0.5, spool_z)
+    sp = Part.makeCylinder(spool_r, spool_w, sp_start, sp_axis)
+    fl_t = 1.6
+    sp = sp.fuse(Part.makeCylinder(flange_r, fl_t, sp_start, sp_axis))
+    fl2_start = App.Vector(cx + tx * (spool_w * 0.5 - fl_t), cy + ty * (spool_w * 0.5 - fl_t), spool_z)
+    sp = sp.fuse(Part.makeCylinder(flange_r, fl_t, fl2_start, sp_axis))
+    # Axle bore
+    bore_start = App.Vector(cx - tx * (spool_w * 0.5 + 1.0), cy - ty * (spool_w * 0.5 + 1.0), spool_z)
+    sp = sp.cut(Part.makeCylinder(axle_r + 0.25, spool_w + 2.0, bore_start, sp_axis))
+    # 4 radial spoke holes (1 larger index hole) in the radial-Z plane around spool center
     for m in range(4):
-        ang = m * math.pi / 2.0
-        hr = 1.45 if m == 0 else 1.10
-        hx = cx + 4.65 * math.cos(ang)
-        hz = spool_z + 4.65 * math.sin(ang)
-        sp = sp.cut(Part.makeCylinder(hr, 18.0, App.Vector(hx, -9.0, hz), App.Vector(0, 1, 0)))
+        sa_hole = m * math.pi * 0.5
+        hr = 1.35 if m == 0 else 1.0
+        dr = 4.4 * math.cos(sa_hole)
+        dz = 4.4 * math.sin(sa_hole)
+        hs = App.Vector(cx + dr * ca - tx * (spool_w * 0.5 + 1.0),
+                        cy + dr * sa_sin - ty * (spool_w * 0.5 + 1.0),
+                        spool_z + dz)
+        sp = sp.cut(Part.makeCylinder(hr, spool_w + 2.0, hs, sp_axis))
+
     so = doc.addObject("Part::Feature", "Spool%d" % k)
     so.Shape = sp.removeSplitter()
     spools.append(so)
+
+bo = doc.addObject("Part::Feature", "Base")
+bo.Shape = base.removeSplitter()
 
 doc.recompute()
 try:
     import FreeCADGui as Gui
     for i, o in enumerate(links):
         t = i / (N - 1)
-        o.ViewObject.ShapeColor = (0.95, 0.55 - 0.25*t, 0.15 + 0.35*t)
-    bo.ViewObject.ShapeColor = (0.25, 0.27, 0.3)
-    for s in spools: s.ViewObject.ShapeColor = (0.8, 0.8, 0.82)
+        o.ViewObject.ShapeColor = (0.95, 0.55 - 0.25 * t, 0.15 + 0.35 * t)
+    bo.ViewObject.ShapeColor = (0.25, 0.27, 0.30)
+    for s in spools:
+        s.ViewObject.ShapeColor = (0.82, 0.84, 0.86)
     Gui.activeDocument().activeView().viewIsometric()
     Gui.SendMsgToActiveView("ViewFit")
 except Exception as e:
@@ -122,23 +182,29 @@ except Exception as e:
 
 doc.saveAs(os.path.join(CAD_DIR, "SpiRobs.FCStd"))
 for o in links + [bo] + spools:
-    m = MeshPart.meshFromShape(Shape=o.Shape, LinearDeflection=0.06, AngularDeflection=0.2)
+    m = MeshPart.meshFromShape(Shape=o.Shape, LinearDeflection=0.07, AngularDeflection=0.22)
     m.write(os.path.join(OUT, o.Name + ".obj"))
+
 with open(os.path.join(OUT, "rig.json"), "w") as f:
     json.dump({
         "N": N,
+        "n_cables": N_CAB,
+        "cable_angles_deg": [round(math.degrees(a), 3) for a in cable_angles],
         "pivots": pivots,
         "q": q,
         "max_joint_deg": math.degrees(math.atan(GAP * RATIO * 2)) * 0.9,
         "length_mm": zpos(N),
-        "hole_x_frac": HOLE_X,
+        "hole_r_frac": HOLE_R,
         "base_top_z": z_base_top,
         "base_bot_z": z_base_bot,
-        "base_hole_x": HOLE_X * wid(0),
-        "spool_centers": [[-14.0, 0.0, spool_z], [14.0, 0.0, spool_z]],
+        "base_hole_r": base_hole_r,
+        "spool_centers": spool_centers,
+        "spool_axes": spool_axes,
         "spool_radius": spool_r,
-        "link_hole_x": [HOLE_X * wid(i + 0.5) for i in range(N)],
+        "link_hole_r_bot": [HOLE_R * rad(i + g0) for i in range(N)],
+        "link_hole_r_top": [HOLE_R * rad(i + 1.0 - g0) for i in range(N)],
         "link_z_bot": [zpos(i + g0) for i in range(N)],
-        "link_z_top": [zpos(i + 1 - g0) for i in range(N)],
+        "link_z_top": [zpos(i + 1.0 - g0) for i in range(N)],
     }, f, indent=1)
-print("SpiRobs built: %d links, length %.1f mm, tip width %.2f mm -> %s" % (N, zpos(N), wid(N), OUT))
+print("SpiRobs 3-string built: %d links, %d cables (120 deg), length %.1f mm, tip dia %.2f mm -> %s" %
+      (N, N_CAB, zpos(N), 2 * rad(N), OUT))

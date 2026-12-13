@@ -79,4 +79,4 @@ done
 
 ## CAD & Blender Animations
 
-Parametric FreeCAD source (`cad/spirobs_build.FCMacro`, `cad/SpiRobs.FCStd`) exports the 22 tapered links, spoked spools, and housing directly into `game/robot/cad/`. Rendered clips are in `media/spirobs_curl.mp4` and `media/spirobs_grab.mp4`.
+Parametric FreeCAD source (`cad/spirobs_build.FCMacro`, `cad/SpiRobs.FCStd`) builds the **3-string (3-cable, 120°) 3D conical SpiRob** — 22 scalloped axisymmetric conical links, central circular elastic spine, 3 taper-aligned cable channels at `0°/120°/240°`, and a 3-bay cylindrical base housing 3 spoked spools — exporting directly into `game/robot/cad/`. Rendered 3D curl/sweep and grasp clips are in `media/spirobs_curl.mp4` and `media/spirobs_grab.mp4`.
