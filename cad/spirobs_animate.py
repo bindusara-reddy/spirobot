@@ -231,7 +231,7 @@ GX_HALF = 2.65
 BALL_R = 0.175
 PICK_XY = Vector((-1.55, -0.35))
 CUP_XY = Vector((1.58, 0.32))
-CUP_H = 0.58
+CUP_H = 0.54
 CUP_R_BOT_IN = 0.34
 CUP_R_TOP_IN = 0.43
 CUP_WALL = 0.048
@@ -606,31 +606,29 @@ DOCK_H = max(0.14, PICK_BALL_Z - BALL_R * 0.90)
 pickup_dock = build_pickup_dock(PICK_XY, DOCK_H)
 ball.location = (PICK_XY.x, PICK_XY.y, PICK_BALL_Z)
 
-set_arm_pose(prox_curl=0.58, dist_curl=0.92, phi_rad=PHI_TOSS)
+set_arm_pose(prox_curl=0.64, dist_curl=0.92, phi_rad=PHI_TOSS)
 bpy.context.view_layer.update()
 lift_pocket_local = get_pocket_center()
 
-set_arm_pose(prox_curl=0.40, dist_curl=0.38, phi_rad=PHI_TOSS)
-bpy.context.view_layer.update()
-release_pocket_local = get_pocket_center()
-
 print(f"Studio SpiRob: pivot0 Z={links[0].matrix_world.translation.z:.3f} | "
       f"pickup pocket Z={pick_pocket_local.z:.3f} (dock H={DOCK_H:.3f}) | "
-      f"lift pocket Z={lift_pocket_local.z:.3f} | release pocket Z={release_pocket_local.z:.3f}")
+      f"lift/drop pocket Z={lift_pocket_local.z:.3f}")
 
 GANTRY_PICK_XY = PICK_XY - Vector((pick_pocket_local.x, pick_pocket_local.y))
 
 # Timeline beats (240 frames @ 30 fps = 8.0s)
-F_ARRIVE = 40
-F_WRAP_START = 32
-F_GRAB = 70
+F_ARRIVE = 38
+F_WRAP_START = 30
+F_GRAB = 68
 F_LIFT = 104
-F_RELEASE = 128
+F_RELEASE = 126
 
-# ---------- setup Blender Bullet Rigid Body World (realistic elastomer/ping-pong restitution!) ----------
+# ---------- setup Blender Bullet Rigid Body World (TRUE Earth gravity for 65cm desktop SpiRob!) ----------
+# 2.10 BU arm = 0.65 m real tabletop SpiRob -> 1 BU = 0.31 m -> g_earth = 9.81 / 0.31 = 31.6 BU/s^2!
+scn.gravity = (0.0, 0.0, -31.6)
 bpy.ops.rigidbody.world_add()
 rbw = scn.rigidbody_world
-rbw.substeps_per_frame = 20          # 600 Hz physics substeps for crisp, accurate contact & bounce
+rbw.substeps_per_frame = 20          # 600 Hz physics substeps for crisp, accurate bounce
 rbw.solver_iterations = 32
 rbw.point_cache.frame_start = 1
 rbw.point_cache.frame_end = END
@@ -649,24 +647,29 @@ def add_rb(obj, rb_type, shape, mass=1.0, restitution=0.5, friction=0.5, margin=
         rb.mesh_source = mesh_source
     return rb
 
-# Combined table-ball restitution e_eff = 0.915 * 0.915 = 0.837 (authentic ITTF ping-pong / elastomer ball on hard bench!)
-add_rb(table, "PASSIVE", "BOX", restitution=0.915, friction=0.22, margin=0.002)
-add_rb(cup, "PASSIVE", "MESH", restitution=0.26, friction=0.65, margin=0.002, mesh_source="FINAL")
-ball_rb = add_rb(ball, "ACTIVE", "SPHERE", mass=0.045, restitution=0.915, friction=0.22, margin=0.002)
-ball_rb.linear_damping = 0.008
+# Combined table-ball restitution e_eff = 0.905 * 0.905 = 0.819 (real ITTF ping-pong / superball on hard bench)
+add_rb(table, "PASSIVE", "BOX", restitution=0.905, friction=0.22, margin=0.002)
+add_rb(cup, "PASSIVE", "MESH", restitution=0.32, friction=0.60, margin=0.002, mesh_source="FINAL")
+ball_rb = add_rb(ball, "ACTIVE", "SPHERE", mass=0.045, restitution=0.905, friction=0.22, margin=0.002)
+ball_rb.linear_damping = 0.005
 ball_rb.angular_damping = 0.04
 
-# ---------- animate 2D XY gantry, 3-string SpiRob, coupled spools, and smooth swing-release ----------
-def animate_all(v_release):
+# ---------- animate 2D XY gantry, 3-string SpiRob, coupled spools, and PURE moving-gantry drop ----------
+# Zero fake downward velocity! The 2D XY gantry glides horizontally at constant speed v_xy = (vx, vy)
+# while the SpiRob holds the ball at Z_rel = lift_pocket_local.z (~1.65), then opens its spiral at F_RELEASE!
+def animate_all(v_xy):
     for o in [x_bridge, xy_carriage, ball] + links + spools:
         o.animation_data_clear()
 
     dt = 1.0 / FPS
-    gantry_start = Vector((0.40, 0.55))     # visibly offset in BOTH X and Y at frame 1
-    gantry_lift_xy = Vector((-1.10, -0.22))
-    # Position gantry at F_RELEASE so the arm's actual release pocket sits right around (-0.42, -0.10, ~1.35)
-    gantry_rel_xy = Vector((-0.42 - release_pocket_local.x, -0.10 - release_pocket_local.y))
-    gantry_follow = gantry_rel_xy + Vector((0.26, 0.06))
+    gantry_start = Vector((0.40, 0.55))
+    # Target release gantry position: ball pocket at world XY = (-0.08, -0.04) when released
+    gantry_rel_xy = Vector((-0.08 - lift_pocket_local.x, -0.04 - lift_pocket_local.y))
+    # Constant-velocity cruise window: F_CRUISE .. F_RELEASE (8 frames of pure linear gantry glide at v_xy!)
+    F_CRUISE = F_RELEASE - 8
+    gantry_cruise_start = gantry_rel_xy - v_xy * ((F_RELEASE - F_CRUISE) * dt)
+    # Smooth deceleration follow-through after release (crisp brake over 9 frames so arm stays cleanly left of bounce)
+    gantry_follow = gantry_rel_xy + v_xy * (0.5 * 9 * dt)
 
     # 1) Keyframe 2D XY gantry + 3-string SpiRob links
     for f in range(1, END + 1):
@@ -675,16 +678,33 @@ def animate_all(v_release):
             gxy = gantry_start.lerp(GANTRY_PICK_XY, u)
         elif f <= F_GRAB:
             gxy = GANTRY_PICK_XY.copy()
-        elif f <= F_LIFT:
-            u = smootherstep((f - F_GRAB) / (F_LIFT - F_GRAB))
-            gxy = GANTRY_PICK_XY.lerp(gantry_lift_xy, u)
+        elif f <= F_CRUISE:
+            # Hermite C1 blend from rest at F_GRAB into exact velocity v_xy at F_CRUISE!
+            T = (F_CRUISE - F_GRAB) * dt
+            u = (f - F_GRAB) / float(F_CRUISE - F_GRAB)
+            p0, p1 = GANTRY_PICK_XY, gantry_cruise_start
+            m0 = Vector((0.0, 0.0))
+            m1 = v_xy * T
+            h00 = 2*u**3 - 3*u**2 + 1
+            h10 = u**3 - 2*u**2 + u
+            h01 = -2*u**3 + 3*u**2
+            h11 = u**3 - u**2
+            gxy = p0 * h00 + m0 * h10 + p1 * h01 + m1 * h11
         elif f <= F_RELEASE:
-            # Smooth forward swing acceleration matching the release direction
-            u = smoothstep((f - F_LIFT) / (F_RELEASE - F_LIFT))
-            gxy = gantry_lift_xy.lerp(gantry_rel_xy, u)
-        elif f <= F_RELEASE + 24:
-            u = smootherstep((f - F_RELEASE) / 24.0)
-            gxy = gantry_rel_xy.lerp(gantry_follow, u)
+            # Pure constant horizontal velocity v_xy (vz = 0!)
+            gxy = gantry_rel_xy + v_xy * ((f - F_RELEASE) * dt)
+        elif f <= F_RELEASE + 9:
+            # Smooth Hermite deceleration from v_xy to rest after opening gripper
+            T = 9.0 * dt
+            u = (f - F_RELEASE) / 9.0
+            p0, p1 = gantry_rel_xy, gantry_follow
+            m0 = v_xy * T
+            m1 = Vector((0.0, 0.0))
+            h00 = 2*u**3 - 3*u**2 + 1
+            h10 = u**3 - 2*u**2 + u
+            h01 = -2*u**3 + 3*u**2
+            h11 = u**3 - u**2
+            gxy = p0 * h00 + m0 * h10 + p1 * h01 + m1 * h11
         else:
             gxy = gantry_follow.copy()
 
@@ -704,55 +724,45 @@ def animate_all(v_release):
             dist = 0.14 + (0.88 - 0.14) * u
             phi = PHI_TOSS
         elif f <= F_LIFT:
-            # Coil proximal links to lift the ball smoothly off the low dock!
+            # Coil proximal links to lift the ball smoothly high off the dock!
             u = smootherstep((f - F_GRAB) / (F_LIFT - F_GRAB))
-            prox = 0.02 + (0.58 - 0.02) * u
+            prox = 0.02 + (0.64 - 0.02) * u
             dist = 0.88 + 0.04 * u
             phi = PHI_TOSS
         elif f <= F_RELEASE:
-            # Gentle forward-downward uncurl swing to release the ball naturally!
-            u = smoothstep((f - F_LIFT) / (F_RELEASE - F_LIFT))
-            prox = 0.58 - 0.18 * u
-            dist = 0.92 - 0.54 * u
+            # Hold steady lifted cradle while 2D gantry cruises at constant v_xy -> pure horizontal release!
+            prox = 0.64
+            dist = 0.92
             phi = PHI_TOSS
-        elif f <= F_RELEASE + 28:
-            u = smootherstep((f - F_RELEASE) / 28.0)
-            prox = 0.40 - 0.04 * u
-            dist = 0.38 - 0.22 * u
-            phi = PHI_TOSS
+        elif f <= F_RELEASE + 10:
+            # Immediately pull & swing the 3-string tip cleanly UP and BACK-LEFT so the falling ball has 100% clearance!
+            u = smootherstep((f - F_RELEASE) / 10.0)
+            prox = 0.64 + 0.14 * u
+            dist = 0.92 - 0.72 * u
+            phi = PHI_TOSS + 1.05 * u
         else:
-            u = (f - (F_RELEASE + 28)) / max(1.0, (END - (F_RELEASE + 28)))
-            prox = 0.36 + 0.06 * math.sin(u * math.pi)
-            dist = 0.16 + 0.12 * math.sin(u * math.pi)
-            phi = PHI_TOSS + 0.38 * math.sin(u * math.pi)
+            # Relaxed open overhead watch pose cleanly to the left while ball bounces into cup
+            u = (f - (F_RELEASE + 10)) / max(1.0, (END - (F_RELEASE + 10)))
+            prox = 0.78 - 0.36 * smoothstep(u * 2.2)
+            dist = 0.20 - 0.06 * smoothstep(u * 2.2)
+            phi = PHI_TOSS + 1.05 - 0.70 * smoothstep(u * 2.2)
 
         set_arm_pose(prox, dist, phi)
         for o in links:
             o.keyframe_insert("rotation_quaternion", frame=f)
 
-    # Measure the EXACT world position of the SpiRob pocket at F_RELEASE so release has ZERO jump!
-    scn.frame_set(F_RELEASE)
-    bpy.context.view_layer.update()
-    P_REL = get_pocket_center()
-
-    # 2) Keyframe ball kinematic path (1..F_RELEASE) smoothly tangent to (P_REL, v_release)!
+    # 2) Keyframe ball strictly inside the real SpiRob pocket on frames 1..F_RELEASE!
+    # ZERO artificial launch velocity override: ball's velocity at F_RELEASE IS the gantry's real (vx, vy, 0)!
     ball_pick_pos = Vector((PICK_XY.x, PICK_XY.y, PICK_BALL_Z))
     for f in range(1, F_RELEASE + 1):
         scn.frame_set(f)
         bpy.context.view_layer.update()
         if f <= F_GRAB:
             bpos = ball_pick_pos.copy()
-        elif f <= F_RELEASE - 12:
-            u = smoothstep((f - F_GRAB) / 14.0)
+        else:
+            u = smoothstep((f - F_GRAB) / 12.0)
             pocket = get_pocket_center()
             bpos = ball_pick_pos.lerp(pocket, u)
-        else:
-            # Smoothly blend from pocket to exact tangent P_REL + v_release * (f - F_RELEASE) * dt
-            # over 12 frames so motion is completely continuous & natural into Bullet release!
-            u = smoothstep((f - (F_RELEASE - 12)) / 9.0)
-            pocket = get_pocket_center()
-            launch_pos = P_REL + v_release * ((f - F_RELEASE) * dt)
-            bpos = pocket.lerp(launch_pos, u)
 
         ball.location = bpos
         ball.keyframe_insert("location", frame=f)
@@ -769,7 +779,7 @@ def animate_all(v_release):
                 kp.interpolation = "CONSTANT"
         elif fc.data_path == "location":
             for kp in fc.keyframe_points:
-                if kp.co.x >= F_RELEASE - 4:
+                if kp.co.x >= F_CRUISE:
                     kp.interpolation = "LINEAR"
 
     # 3) Exact tendon-length coupled rotation of all 3 spools
@@ -798,22 +808,31 @@ def animate_all(v_release):
     for sp in spools:
         smooth_keys(sp)
 
-# ---------- Bullet Rigid Body bake & gentle-toss trajectory calibration ----------
+# ---------- Bullet Rigid Body bake & gantry-speed calibration (pure Newtonian drop-bounce!) ----------
 def bake_and_measure():
     bpy.ops.ptcache.free_bake_all()
     bpy.ops.ptcache.bake_all(bake=True)
     pts = []
     bounce_frame = None
     peak_after_bounce = 0.0
+    scn.frame_set(F_RELEASE)
+    bpy.context.view_layer.update()
+    p_rel = ball.matrix_world.translation.copy()
+
     for f in range(F_RELEASE, END + 1):
         scn.frame_set(f)
         bpy.context.view_layer.update()
         p = ball.matrix_world.translation.copy()
         pts.append((f, p))
-        if bounce_frame is None and p.z < BALL_R + 0.045 and f > F_RELEASE + 3:
-            bounce_frame = f
-        if bounce_frame is not None and f > bounce_frame and p.z > peak_after_bounce:
-            peak_after_bounce = p.z
+
+    # Detect exact first table bounce via vertical velocity sign flip (falling -> rising near table!)
+    for idx in range(2, len(pts) - 1):
+        f_cur, p_cur = pts[idx]
+        dz_prev = p_cur.z - pts[idx - 1][1].z
+        dz_next = pts[idx + 1][1].z - p_cur.z
+        if dz_prev < 0.0 and dz_next > 0.0 and p_cur.z < BALL_R + 0.25:
+            bounce_frame = f_cur
+            break
 
     entry_xy = None
     entry_frame = None
@@ -821,9 +840,10 @@ def bake_and_measure():
     if bounce_frame is not None:
         best_z = -1.0
         for f, p in pts:
-            if f > bounce_frame and p.z > best_z:
+            if f > bounce_frame and f < bounce_frame + 22 and p.z > best_z:
                 best_z = p.z
                 peak_frame = f
+        peak_after_bounce = best_z
         for idx in range(1, len(pts)):
             f0, p0 = pts[idx - 1]
             f1, p1 = pts[idx]
@@ -840,6 +860,7 @@ def bake_and_measure():
         and CUP_FLOOR <= final_p.z <= CUP_H
     )
     return {
+        "p_rel": p_rel,
         "bounce_frame": bounce_frame,
         "peak_frame": peak_frame,
         "peak_z": peak_after_bounce,
@@ -847,46 +868,57 @@ def bake_and_measure():
         "entry_xy": entry_xy,
         "final_p": final_p,
         "in_cup": in_cup,
+        "pts": pts,
     }
 
-# Gentle, physically natural forward-downward release (~11 frames falling -> crisp bounce -> ~22 frames arc!)
-v_rel = Vector((1.75, 0.36, -1.65))
+# Analytic initial guess for horizontal gantry glide speed v_xy (vz = 0!)
+v_gantry = Vector((2.60, 0.56))
 best_res = None
-for it in range(8):
-    animate_all(v_rel)
+for it in range(7):
+    animate_all(v_gantry)
     res = bake_and_measure()
     best_res = res
     exy = res["entry_xy"]
     dt_fall = None if res["bounce_frame"] is None else (res["bounce_frame"] - F_RELEASE)
-    print(f"[Calib {it}] v=({v_rel.x:.3f},{v_rel.y:.3f},{v_rel.z:.3f}) -> "
-          f"fall={dt_fall}f, bounce_f={res['bounce_frame']}, peak_z={res['peak_z']:.3f}, "
+    h_drop = res["p_rel"].z - BALL_R
+    h_rebound = res["peak_z"] - BALL_R
+    ratio = h_rebound / max(1e-6, h_drop)
+    print(f"[Calib {it}] v_xy=({v_gantry.x:.3f},{v_gantry.y:.3f}) | Z_rel={res['p_rel'].z:.3f} -> "
+          f"fall={dt_fall}f, bounce_f={res['bounce_frame']}, peak_z={res['peak_z']:.3f} (e^2={ratio:.3f}), "
           f"entry={None if exy is None else (round(exy.x,3), round(exy.y,3))}, "
-          f"final=({res['final_p'].x:.3f},{res['final_p'].y:.3f},{res['final_p'].z:.3f}), "
-          f"in_cup={res['in_cup']}")
-    if res["in_cup"] and exy is not None and (exy - CUP_XY).length < 0.06 and res["peak_z"] >= CUP_H + BALL_R + 0.32:
-        print("CALIBRATED: realistic gentle bounce dead-center into cup verified in Bullet Rigid Body!")
+          f"final=({res['final_p'].x:.3f},{res['final_p'].y:.3f},{res['final_p'].z:.3f}), in_cup={res['in_cup']}")
+    if res["in_cup"] and exy is not None and (exy - CUP_XY).length < 0.05:
+        print("CALIBRATED: pure Newtonian moving-gantry drop-bounce dead-center into cup!")
         break
-    if res["bounce_frame"] is None:
-        v_rel.z -= 0.45
-        continue
-    if res["peak_z"] < CUP_H + BALL_R + 0.32:
-        v_rel.z -= 0.35
-    elif res["peak_z"] > CUP_H + BALL_R + 0.65:
-        v_rel.z += 0.25
     if exy is not None:
         err = CUP_XY - exy
-        t_flight = max(0.65, (res["entry_frame"] - F_RELEASE) / FPS)
-        v_rel.x += 0.85 * err.x / t_flight
-        v_rel.y += 0.85 * err.y / t_flight
+        t_flight = max(0.50, (res["entry_frame"] - F_RELEASE) / FPS)
+        v_gantry.x += 0.90 * err.x / t_flight
+        v_gantry.y += 0.90 * err.y / t_flight
     else:
         err = CUP_XY - Vector((res["final_p"].x, res["final_p"].y))
-        v_rel.x += 0.55 * err.x
-        v_rel.y += 0.55 * err.y
+        v_gantry.x += 0.5 * err.x
+        v_gantry.y += 0.5 * err.y
 
+# Strict Newtonian physics sanity assertions!
+z_rel = best_res["p_rel"].z
+z_peak = best_res["peak_z"]
+e2_measured = (z_peak - BALL_R) / max(1e-6, z_rel - BALL_R)
 assert best_res["bounce_frame"] is not None, "Ball did not bounce on table!"
-assert best_res["bounce_frame"] - F_RELEASE >= 7, f"Fall too abrupt ({best_res['bounce_frame'] - F_RELEASE}f)!"
-assert best_res["peak_z"] > CUP_H + BALL_R * 0.9, f"peak_z={best_res['peak_z']:.3f} did not clear cup rim!"
+assert z_peak < z_rel - 0.30, f"Energy violation! peak_z={z_peak:.3f} must be strictly below release Z={z_rel:.3f}!"
+assert 0.55 <= e2_measured <= 0.78, f"Unrealistic rebound ratio e^2={e2_measured:.3f}!"
+assert z_peak > CUP_H + BALL_R + 0.15, f"peak_z={z_peak:.3f} did not cleanly clear cup rim!"
 assert best_res["in_cup"], f"Ball ended at {best_res['final_p']}, not inside cup at {CUP_XY}!"
+
+# Print frame-by-frame trajectory from release through cup settle to verify smoothness
+print("--- Bullet trajectory (F_RELEASE .. entry+18) ---")
+for f, p in best_res["pts"][:42]:
+    tag = ""
+    if f == F_RELEASE: tag = " <-- RELEASE (vz=0)"
+    elif f == best_res["bounce_frame"]: tag = " <-- TABLE BOUNCE"
+    elif f == best_res["peak_frame"]: tag = " <-- BOUNCE PEAK"
+    elif f == best_res["entry_frame"]: tag = " <-- CUP ENTRY"
+    print(f"  f={f:3d}: x={p.x:+.3f}, y={p.y:+.3f}, z={p.z:.3f}{tag}")
 
 min_link_z = 999.0
 for f in range(1, END + 1, 4):
@@ -894,8 +926,7 @@ for f in range(1, END + 1, 4):
     bpy.context.view_layer.update()
     for l in links:
         min_link_z = min(min_link_z, l.matrix_world.translation.z)
-print(f"Min SpiRob link pivot Z: {min_link_z:.3f} | Fall frames: {best_res['bounce_frame'] - F_RELEASE} | "
-      f"Arc frames: {best_res['entry_frame'] - best_res['bounce_frame']}")
+print(f"Min SpiRob link pivot Z: {min_link_z:.3f} | e^2={e2_measured:.3f} (theoretical 0.819^2=0.671)")
 
 anchor_coll.hide_viewport = True
 anchor_coll.hide_render = True
@@ -973,7 +1004,7 @@ scn.render.ffmpeg.format = "MPEG4"
 scn.render.ffmpeg.codec = "H264"
 scn.render.ffmpeg.constant_rate_factor = "HIGH"
 try:
-    scn.eevee.taa_render_samples = 32
+    scn.eevee.taa_render_samples = 24
     scn.eevee.use_raytracing = True
 except Exception:
     pass
@@ -993,7 +1024,7 @@ if "--previews" in args:
         pass
     r.image_settings.file_format = "PNG"
     r.resolution_percentage = 50
-    for f in (1, 70, 108, best_res["bounce_frame"], best_res["peak_frame"], 228):
+    for f in (F_RELEASE, F_RELEASE + 5, best_res["bounce_frame"], best_res["peak_frame"], best_res["entry_frame"], 220):
         scn.frame_set(f)
         r.filepath = os.path.join(out_dir, f"frame_{f:03d}.png")
         bpy.ops.render.render(write_still=True)
