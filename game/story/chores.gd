@@ -119,7 +119,7 @@ func play(dt,down,tuck):
 	var cursor=g.cursor
 	var ray=g.cam.project_ray_origin(cursor)
 	var aim=g.cam.project_ray_normal(cursor)
-	var world=ray+aim*((.28-ray.z)/aim.z)
+	var world=ray+aim*((.28-ray.z)/minf(-.01, aim.z))
 	world.y+=g.offset_y
 	var obj=key()
 	var node=place.pieces.get(obj)
@@ -250,7 +250,7 @@ func play(dt,down,tuck):
 				desired=Vector3(origin.x+relative.x,height,origin.z+relative.y)
 			else:
 				desired.x=clampf(desired.x,-2.17,2.09)
-			if g.orienting_prop and g.actor.walking.is_zero_approx():
+			if (g.orienting_prop or g.camera_button != 0 or g.changing_view) and g.actor.walking.is_zero_approx():
 				desired = node.position
 				g.momentum = Vector3.ZERO
 			var n=maxi(1,ceili(dt*120))

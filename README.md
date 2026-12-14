@@ -18,4 +18,10 @@ Parametric 3-cable conical SpiRob ([`cad/`](cad/)) wrapping and bouncing a ball 
 
 Open [`game/project.godot`](game/project.godot) in Godot 4.7+ (or double-click `Play Bot Next Door.command` on macOS).
 
-**Controls:** `WASD` / arrow keys walk relative to the camera · move the mouse to aim the active tentacle · hold `Click` or tap `E` to grab and tap again to release · `Q` / right-click swap hand · `Scroll` / `R` / `F` height · right-drag to turn a held prop · `Shift` slow and steady the mug in Morning Coffee · `Space` act normal · `Tab` hat · `C` toggle wide view · `T` footwork · `Esc` chapters
+**Walk** with WASD or the arrow keys. Move the mouse to aim, then left-click to pick up or put down an object. You can also hold and drag. Hold the button for fixed controls like the coffee lever.
+
+**Camera** — Right-drag when empty-handed, or middle-drag at any time. Scroll to zoom. Press C to reset a custom view or toggle the wide view.
+
+**Held objects** — Right-drag sideways to turn, scroll to change height. In Morning Coffee, click the pot and aim at the mug. Right-drag down to pour. A steeper tilt pours faster. Drag up or release the right button to stop. At 100%, tip back or release the right button to set the pot down.
+
+**Shortcuts** — E toggles grip, Q swaps arms, R/F adjust height, Shift slows movement, Space tucks arms, Tab fixes your disguise, T switches footwork, M toggles sound and Esc opens the chapter menu.

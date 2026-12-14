@@ -19,6 +19,8 @@ var seat
 var flash
 var steam=[]
 var coaster
+const POT_REST := Vector3(.23, 1.033, .395)
+const SPOUT := Vector3(-.225, .213, 0)
 
 func oval(x,y,z,w,h,d,c):
 	return F.oval(self,Vector3(x,y,z),Vector3(w,h,d),c)
@@ -154,7 +156,7 @@ func _ready():
 	handle_mesh.scale.y = 1.19
 	for i in 5:
 		F.oval(mug,Vector3(.109*cos(.25+i*.511),.1,.109*sin(.25+i*.511)),Vector3(.04,.04,.04),IVORY)
-	drink=F.make(mug,Vector3(0,.207,0),Vector3(.217,.014,.217),"4e2c1f","tube")
+	drink=F.make(mug,Vector3(0,.207,0),Vector3(.201,.014,.184),"4e2c1f","tube")
 	drink.hide()
 	coaster=F.make(self,pad,Vector3(.481,.028,.481),"2b8878","tube")
 	F.make(self,pad+Vector3.UP*.018,Vector3(.201,.191,0),"ffdb71","ring").rotation.x=0
@@ -167,7 +169,12 @@ func _ready():
 	box(.23,1.425,.372,.169,.091,.166,FINE)
 	handle=box(.619,1.5,.472,.253,.086,.116,GOLD_K)
 	pot=cup(.23,.395,.297,FINE)
-	pot.position.y=1.033
+	pot.position = POT_REST
+	# The tapered lip and the stream share the same local outlet.
+	var neck := Vector3(-.125, .158, 0)
+	var spout = F.make(pot, (neck + SPOUT) * .5, Vector3(.054, neck.distance_to(SPOUT), .095), FINE, "tube")
+	spout.rotation.z = Vector3.UP.signed_angle_to(SPOUT - neck, Vector3.BACK)
+	F.oval(pot, SPOUT, Vector3(.043, .037, .057), "cfb98a")
 	F.oval(pot,Vector3.UP*.109,Vector3(.338,.228,.334),"758997")
 	F.make(pot,Vector3.UP*.215,Vector3(.325,.04,.325),FINE,"tube")
 	coffee=F.make(pot,Vector3.UP*.113,Vector3(.349,.117,.349),"643120","tube")

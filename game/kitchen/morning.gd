@@ -12,7 +12,12 @@ var suspicion := 0.0
 var clock := 0.0
 var alarm := 0.0
 var brewing := 0.0
+const FULL_MUG := .75
+const FLOW_START := deg_to_rad(26.0)
+const MAX_TILT := deg_to_rad(72.0)
 var fill := 0.0
+var pot_tilt := 0.0
+var missing_mug := false
 var holding := false
 var grabbed_y := 0.0
 var offset_y := 0.0
@@ -22,7 +27,7 @@ var watched := false
 var started := false
 var pointer_engaged := false
 var orienting_prop := false
-var orientation_pointer := Vector2.ZERO
+var aim_pointer := Vector2.ZERO
 var prop_turn_delta := 0.0
 var lost := false
 var testing := false
@@ -57,6 +62,17 @@ var sfx = preload("res://story/foley.gd").new()
 var chores = preload("res://story/chores.gd").new()
 var chapter = 0
 var choosing = false
+var showing_controls := false
+const CONTROLS = preload("res://story/controls.gd")
+var camera_button := 0
+var orbit_drag := Vector2.ZERO
+var manual_view := false
+var orbit := Vector2.ZERO
+var zoom := 0.0
+var changing_view := false
+var left_grab_time := -1
+var left_grab_pos := Vector2.ZERO
+var drop_click := false
 var choice = 0
 var menu_hover = -1
 var loading_next := -2
@@ -85,6 +101,7 @@ var blend_frame := 0.0
 
 func _ready():
 	saved.load("user://household.cfg")
+	aim_pointer = get_global_mouse_position()
 	chapter = get_tree().get_meta("chapter",0)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--level="): chapter=clampi(int(arg.right(1))-1,0,4)
@@ -227,6 +244,8 @@ func go_title():
 	queue_redraw()
 
 func pause_rect(idx: int) -> Rect2:
+	if idx == 8:
+		return Rect2(256, 603, 640, 46)
 	if idx < 5:
 		return Rect2(256, 152 + idx * 74, 640, 64)
 	return Rect2(256 + (idx - 5) * 220, 540, 200, 48)
@@ -247,9 +266,19 @@ func _process(dt):
 
 func _input(e):
 	if loading_next != -2: return
+	if showing_controls:
+		var clicked_back = e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and CONTROLS.BACK.has_point(e.position)
+		if clicked_back or e.is_action_pressed("ui_cancel") or e.is_action_pressed("ui_accept"):
+			showing_controls = false
+			queue_redraw()
+		return
 	if e.is_action_pressed("ui_cancel"):
+		camera_button = 0
+		left_grab_time = -1
+		drop_click = false
 		orienting_prop = false
 		prop_turn_delta = 0.0
+		pot_tilt = 0.0
 		choosing=not choosing
 		choice=chapter
 		menu_hover=-1
@@ -259,7 +288,7 @@ func _input(e):
 	if choosing:
 		if e is InputEventMouseMotion or e is InputEventMouseButton:
 			var hit := -1
-			for idx in 8:
+			for idx in 9:
 				if pause_rect(idx).has_point(e.position):
 					hit = idx
 					break
@@ -280,6 +309,10 @@ func _input(e):
 					get_tree().set_meta("quiet", sfx.muted)
 					queue_redraw()
 				elif hit == 7: go_title()
+				elif hit == 8:
+					showing_controls = true
+					DisplayServer.cursor_set_shape(DisplayServer.CURSOR_ARROW)
+					queue_redraw()
 			return
 		if e is InputEventKey and e.pressed and not e.echo:
 			if e.keycode in [KEY_UP,KEY_W]: choice=posmod(choice-1,5)
@@ -292,10 +325,25 @@ func _input(e):
 			elif e.keycode>=KEY_1 and e.keycode<=KEY_5: change(e.keycode-KEY_1)
 			queue_redraw()
 		return
-	if e is InputEventMouseMotion and not ankle_mode:
-		pointer_engaged = true
+	if e is InputEventMouseMotion and camera_button != 0:
+		orbit_drag += e.relative.abs()
+		if orbit_drag.length() >= 5.0:
+			if not manual_view:
+				var direction = (cam.position - camera_center).normalized()
+				orbit = Vector2(atan2(direction.x, direction.z), asin(direction.y))
+			manual_view = true
+			orbit.x = clampf(orbit.x - e.relative.x * .006, -1.13, 1.13)
+			orbit.y = clampf(orbit.y + e.relative.y * .005, .22, 1.06)
+			changing_view = true
+		return
+	if e is InputEventMouseMotion:
+		if not orienting_prop:
+			aim_pointer = e.position
+		pointer_engaged = not ankle_mode
 		if orienting_prop:
 			prop_turn_delta += e.relative.x
+			if not chapter and stage == 3:
+				pot_tilt = clampf(pot_tilt + e.relative.y * .012, 0.0, MAX_TILT)
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode==KEY_T:
 			ankle_mode=not ankle_mode
@@ -321,9 +369,17 @@ func _input(e):
 		if e.physical_keycode == KEY_Q and not holding:
 			actor.active_arm = 1-actor.active_arm
 		if e.physical_keycode == KEY_C:
-			wide_view = not wide_view
-			notice("Wide view  •  C to return" if wide_view else "Follow view  •  C for wide view")
+			if manual_view or zoom != 0.0:
+				manual_view = false
+				zoom = 0.0
+				wide_view = false
+				changing_view = true
+				notice("Camera reset")
+			else:
+				wide_view = not wide_view
+				notice("Wide view  •  C to return" if wide_view else "Follow view  •  C for wide view")
 	if ankle_mode and e is InputEventMouseButton and e.button_index in [1,2]:
+		aim_pointer = e.position
 		if e.pressed:
 			step_side = e.button_index-1
 			foot_start = e.position
@@ -332,22 +388,54 @@ func _input(e):
 			step_side=-1
 			foot_motion=Vector2.ZERO
 		return
-	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_RIGHT:
+	if not e is InputEventMouseButton:
+		return
+	if e.button_index == MOUSE_BUTTON_LEFT:
+		if not orienting_prop:
+			aim_pointer = e.position
 		if e.pressed:
-			if not holding:
-				actor.active_arm = 1 - actor.active_arm
-			elif (chores.can_turn_held_prop() if chapter else stage in [0, 3, 4]):
-				orientation_pointer = e.position
-				orienting_prop = true
+			drop_click = latched_grip and holding
+			if drop_click:
+				latched_grip = false
+			elif can_carry():
+				left_grab_time = Time.get_ticks_msec()
+				left_grab_pos = e.position
+		else:
+			if left_grab_time >= 0 and Time.get_ticks_msec() - left_grab_time < 260 and left_grab_pos.distance_to(e.position) < 10.0:
+				latched_grip = true
+			left_grab_time = -1
+			drop_click = false
+		return
+	if not e.pressed and camera_button == e.button_index:
+		if camera_button == MOUSE_BUTTON_RIGHT and orbit_drag.length() < 5.0 and not holding:
+			actor.active_arm = 1 - actor.active_arm
+		camera_button = 0
+		return
+	if e.pressed and (e.button_index == MOUSE_BUTTON_MIDDLE or (e.button_index == MOUSE_BUTTON_RIGHT and not holding)):
+		camera_button = e.button_index
+		orbit_drag = Vector2.ZERO
+		return
+	if e.button_index == MOUSE_BUTTON_RIGHT:
+		if e.pressed and can_carry():
+			aim_pointer = e.position
+			orienting_prop = true
 		elif orienting_prop:
 			orienting_prop = false
+			pot_tilt = 0.0
 			if not chapter and holding and stage in [0, 4]:
 				carry_position = room.mug.position
 				mug_control = MugControl.HANDOFF
 		return
-	if e is InputEventMouseButton and e.pressed:
-		if e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-			offset_y = clampf(offset_y+(.08 if e.button_index==4 else -.08),-.2,.55)
+	if e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		var direction = 1.0 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0
+		if not holding or camera_button == MOUSE_BUTTON_MIDDLE:
+			zoom = clampf(zoom - direction * 3.0, -13.0, 15.0)
+			changing_view = true
+		else:
+			offset_y = clampf(offset_y + direction * .08, -.2, .55)
+
+func can_carry() -> bool:
+	return chores.can_turn_held_prop() if chapter else stage in [0, 3, 4]
 
 func item():
 	return room.pot if stage==3 else (room.handle if stage==1 else room.mug)
@@ -446,7 +534,7 @@ func mug_carry_target(aim: Vector3, origin: Vector3, dt: float) -> Vector3:
 func goal():
 	if stage==0: return room.pad
 	if stage==1: return Vector3(.555,1.27,.47)
-	if stage==3: return room.mug.position+Vector3(.15,.43,0)
+	if stage==3: return room.mug.position + Vector3(.29, .47, 0)
 	return room.tray
 
 func notice(s):
@@ -467,9 +555,14 @@ func release():
 		room.handle.position.y = 1.5
 		return
 	if stage==3:
-		room.pot.position = Vector3(.23,1.023,.395)
-		room.pot.rotation.z = 0
+		room.pot.position = room.POT_REST
+		room.pot.rotation = Vector3.ZERO
+		pot_tilt = 0.0
+		missing_mug = false
 		stream.hide()
+		if fill >= FULL_MUG:
+			stage = 4
+			room.coffee.hide()
 		return
 	if stage in [0,4]:
 		room.mug.rotation.x = 0.0
@@ -493,6 +586,47 @@ func release():
 				room.mug.position=room.pad+Vector3.UP*.034 if stage==4 else Vector3(-1.477,.984,.34)
 			else: room.mug.position.y = .99
 			noise()
+
+func update_drink():
+	var fraction = fill / FULL_MUG
+	room.drink.visible = fill > 0.0
+	room.drink.position.y = lerpf(.05, .186, fraction)
+	var width = lerpf(.88, 1.0, fraction)
+	room.drink.scale = Vector3(width, 1.0, width)
+
+func over_mug(outlet: Vector3) -> bool:
+	var offset: Vector3 = outlet - room.mug.position
+	return offset.y > .20 and Vector2(offset.x, offset.z).length() < .112
+
+func pour_coffee(dt: float):
+	var pot = room.pot
+	pot.rotation.z = move_toward(pot.rotation.z, pot_tilt, 5.5 * dt)
+	var flow = smoothstep(FLOW_START, MAX_TILT, pot.rotation.z)
+	if flow <= 0.0 or not orienting_prop or fill >= FULL_MUG:
+		stream.hide()
+		missing_mug = false
+		if fill >= FULL_MUG and (pot.rotation.z <= FLOW_START or not orienting_prop):
+			release()
+		return
+
+	var outlet: Vector3 = pot.to_global(room.SPOUT)
+	var aligned = over_mug(outlet)
+	var landing: float = room.drink.global_position.y if aligned else .96
+	var length = maxf(0.0, outlet.y - landing)
+	var width = lerpf(.35, 1.16, sqrt(flow))
+	stream.visible = length > 0.0
+	stream.position = outlet - Vector3.UP * length * .5
+	stream.scale = Vector3(width, length / .28, width)
+	if aligned:
+		fill = minf(FULL_MUG, fill + dt * flow * .62)
+		update_drink()
+		if fill >= FULL_MUG:
+			stream.hide()
+			sfx.play_note(660, 990, .18)
+	elif not missing_mug:
+		spills += 1
+		sfx.play_note(270, 107, .12)
+	missing_mug = not aligned
 
 func gaze_risk(focus_pos: Vector3, active_action: bool, tuck: bool) -> Dictionary:
 	var fwd := Vector2(actor.global_basis.z.x, actor.global_basis.z.z)
@@ -521,7 +655,7 @@ func play(dt,pressed,tuck):
 	var origin = actor.arms[actor.active_arm].global_position
 	var ray = cam.project_ray_origin(cursor)
 	var dir = cam.project_ray_normal(cursor)
-	var point = ray+dir*((.31-ray.z)/dir.z)
+	var point = ray+dir*((.31-ray.z)/minf(-.01, dir.z))
 	point.y += offset_y
 	clock += dt
 	alarm = maxf(0,alarm-dt)
@@ -576,6 +710,13 @@ func play(dt,pressed,tuck):
 			var x = clampf(point.x, origin.x - lateral_reach, origin.x + lateral_reach)
 			var y = clampf(point.y-.1,1.03,1.68)
 			var destination = Vector3(clampf(x,-2.1,2.13),y,.31)
+			if stage == 3:
+				# Give the spout clearance when aiming at the mug or the guide above it.
+				var guide = cam.unproject_position(goal() + Vector3.UP * .1)
+				var rim = cam.unproject_position(room.mug.position + Vector3.UP * .2)
+				var distance = cursor.distance_to(Geometry2D.get_closest_point_to_segment(cursor, rim, guide))
+				if origin.distance_to(goal()) < MUG_REACH:
+					destination = destination.lerp(goal() + Vector3.UP * offset_y, 1.0 - smoothstep(18.0, 52.0, distance))
 			if stage==4:
 				var height=clampf(1.15+offset_y,1.05,1.66)
 				var aim=ray+dir*((height-ray.y)/minf(-.01,dir.y))
@@ -586,7 +727,9 @@ func play(dt,pressed,tuck):
 			# Dampen near a landing so the mug settles before release.
 			var prop = item()
 			turn_held_prop(prop)
-			if orienting_prop and actor.walking.is_zero_approx():
+			var repositioning = orienting_prop or camera_button != 0 or changing_view
+			var returning_upright = stage == 3 and room.pot.rotation.z > 0.0
+			if (repositioning or returning_upright) and actor.walking.is_zero_approx():
 				destination = prop.position
 				momentum = Vector3.ZERO
 			var steady = Input.is_key_pressed(KEY_SHIFT)
@@ -599,8 +742,7 @@ func play(dt,pressed,tuck):
 			for step in steps:
 				momentum += ((destination - prop.position) * 113.0 - momentum * damping) * step_time
 				prop.position += momentum * step_time
-			x = item().position.x
-			y = item().position.y
+			y = prop.position.y
 			if stage!=3:
 				var sway := .06 if guided_carry else .13
 				room.mug.rotation.z = clampf(-momentum.x * sway, -.62, .62)
@@ -612,23 +754,14 @@ func play(dt,pressed,tuck):
 					alarm = 3
 					momentum *= .2
 					fill = maxf(0,fill-.1)
+					update_drink()
 					notice("Coffee on the carpet! Slow down with Shift.")
 			target = item().position+Vector3(.12,.12,0)
 			if y>1.62 and actor.worn.hat:
 				actor.drop("hat")
 				noise()
-			if stage==3:
-				var pouring = abs(x-goal().x)<.2 and y>=1.28
-				room.pot.rotation.z = move_toward(room.pot.rotation.z,1.1 if pouring else 0,dt*4)
-				stream.visible = pouring
-				stream.position = room.mug.position+Vector3(0,.33,0)
-				if pouring:
-					fill += dt*.55
-					room.drink.show()
-					if fill>=.75:
-						release()
-						stage = 4
-						room.coffee.hide()
+			if stage == 3:
+				pour_coffee(dt)
 	actor.reach_target = target
 	actor.grasp_intent = float(holding)
 	gaze_cd = maxf(0.0, gaze_cd - dt)
@@ -722,7 +855,7 @@ func _physics_process(dt):
 		actor.walking = Vector2.ZERO
 		queue_redraw()
 		return
-	cursor = orientation_pointer if orienting_prop else get_global_mouse_position()
+	cursor = aim_pointer
 	var sample=replay.sample(self,dt) if replay else []
 	var focus = chores.focus() if chapter else item().position
 	var input_direction = Vector2(
@@ -733,7 +866,7 @@ func _physics_process(dt):
 	var screen_right = Vector2(right.x, right.z).normalized()
 	var screen_down = Vector2(-screen_right.y, screen_right.x)
 	var walk = screen_right * input_direction.x + screen_down * input_direction.y
-	var pressed = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or latched_grip
+	var pressed = (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not drop_click) or latched_grip
 	var tuck = Input.is_key_pressed(KEY_SPACE)
 	if replay:
 		walk=sample[0]
@@ -827,7 +960,7 @@ func frame_view(dt):
 	var tracking_radius := .21 if holding else .15
 	tracked_player = floor_position - tracking_error.limit_length(tracking_radius)
 	var moved = tracking_error.length() > tracking_radius + .001
-	if holding and camera_ready and not moved and applied_wide_view == wide_view:
+	if holding and camera_ready and not moved and applied_wide_view == wide_view and not changing_view:
 		return
 	applied_wide_view = wide_view
 
@@ -839,18 +972,36 @@ func frame_view(dt):
 	center += look_ahead * (1.0 - .7 * task_weight)
 	var base_fov = 48.0 if chapter != 2 else 54.0
 	var desired_fov = base_fov + smoothstep(1.1, 3.2, separation) * 6.0 + (9.0 if wide_view else 0.0)
+	# Move to the side of the counter during brewing, before the player aims.
+	if not chapter and stage in [2, 3]:
+		var counter = Vector3(-.15, 1.12, .46)
+		var near_counter = 1.0 - smoothstep(1.3, 2.5, floor_position.distance_to(Vector3(-.15, 0, .46)))
+		center = center.lerp(counter, near_counter)
+		angle = lerpf(angle, -.76, near_counter)
+		height = lerpf(height, 3.04, near_counter)
+		distance = lerpf(distance, 3.35, near_counter)
+		desired_fov = lerpf(desired_fov, 39.0 + (9.0 if wide_view else 0.0), near_counter)
 	if wide_view:
 		height += .58
 		distance += .48
 
+	if manual_view:
+		var radius = Vector2(distance, height).length()
+		angle = orbit.x
+		height = radius * sin(orbit.y)
+		distance = radius * cos(orbit.y)
+	desired_fov = clampf(desired_fov + zoom, 30.0, 75.0)
 	var from = center + Vector3(sin(angle) * distance, height, cos(angle) * distance)
 	from.x = clampf(from.x, -3.67, 3.67)
-	var position_blend = 1.0 - exp(-dt * 5.2) if camera_ready else 1.0
+	var speed = 19.0 if changing_view else 5.2
+	var position_blend = 1.0 - exp(-dt * speed) if camera_ready else 1.0
 	var aim_blend = 1.0 - exp(-dt * 6.4) if camera_ready else 1.0
 	cam.position = cam.position.lerp(from, position_blend)
 	camera_center = camera_center.lerp(center, aim_blend)
 	cam.look_at(camera_center, Vector3.UP)
 	cam.fov = lerpf(cam.fov, desired_fov, position_blend)
+	if cam.position.distance_to(from) < .008 and absf(cam.fov - desired_fov) < .05:
+		changing_view = false
 	camera_ready = true
 
 const LETTER=preload("res://art/BarlowCondensed-SemiBold.ttf")
@@ -914,6 +1065,9 @@ func _draw():
 	if loading_next != -2:
 		_draw_loading_card()
 		return
+	if showing_controls:
+		CONTROLS.draw(self)
+		return
 	if choosing:
 		draw_rect(Rect2(0,0,1152,720),Color(0.03,0.07,0.13,0.82))
 		# Mid-century navy chapter card frame
@@ -947,7 +1101,8 @@ func _draw():
 				Vector2(br.position.x+br.size.x-8, br.position.y+br.size.y-2), Vector2(br.position.x-6, br.position.y+br.size.y)
 			]), Color("e04726") if bh else Color("183454"))
 			text_at(br.position.x+18, br.position.y+32, btn_labels[b], 21, Color("fffdf6") if bh else PAPER)
-		text_at(256,634,"WASD / Arrows  Walk    Hold click / Tap E  Grab    Q  Swap    C  Wide    Shift  Slow    Tab  Disguise",18,Color("c9b99b"))
+		draw_rect(pause_rect(8), Color("e04726") if menu_hover == 8 else Color("183454"))
+		text_at(444,634,"CONTROLS    /    KEYBOARD & MOUSE",22,PAPER)
 		return
 	if lost or stage==5:
 		draw_rect(Rect2(0,0,1152,720),Color(.07,.04,.1,.68))
@@ -973,14 +1128,26 @@ func _draw():
 		draw_arc(Vector2.ZERO, 44.0, 0.0, TAU, 54, READY_GRIP if can_release else GOLD, 4.0, true)
 		draw_set_transform(Vector2.ZERO)
 		if can_release:
-			ink(dock.x - 29.0, dock.y + 43.0, "E to release" if latched_grip else "Release", 20, READY_GRIP)
-	var help = ["Hold the mug and walk. Stop to aim at the coaster.","Pull down on the gold lever.","Brewing…","Hold the pot over the cup   %d%%"%int(fill*100),"Hold the mug and walk to the tray. Stop to aim, then release on green."][stage]
-	if holding and stage in [0, 3, 4]:
+			ink(dock.x - 29.0, dock.y + 43.0, "Click to drop" if latched_grip else "Release", 20, READY_GRIP)
+	var help = ["Click the mug, walk to the coaster, then click on green.","Pull down on the gold lever.","Brewing…","Grab the coffee pot and aim at the mug.","Walk to the tray, then set the mug down on green."][stage]
+	if holding and stage == 3:
+		help = "Aim at the mug. Right-drag down to pour, up to stop."
+		if missing_mug:
+			help = "Stream off target! Let go of right-click and aim at the mug."
+		elif fill >= FULL_MUG:
+			help = "Full! Tilt back up or release right-click."
+		var rim = cam.unproject_position(room.mug.position + Vector3.UP * .2)
+		var aligned = over_mug(room.pot.to_global(room.SPOUT))
+		draw_set_transform(rim, 0.0, Vector2(1.0, .45))
+		draw_arc(Vector2.ZERO, 26.0, 0, TAU, 40, READY_GRIP if aligned else GOLD, 3.0, true)
+		draw_set_transform(Vector2.ZERO)
+		ink(rim.x - 22, rim.y + 47, "%d%%" % int(100.0 * fill / FULL_MUG), 22)
+	elif holding and stage in [0, 4]:
 		help += "    Right-drag   Turn"
 	if not started:
-		help = "WASD / Arrows   Walk     Hold click / Tap E   Grab     C   Wide view     T   Footwork"
-	hint_line(warning if warning_time>0 else help)
-	if stage!=2:
+		help = "WASD   Walk     Click   Pick up     Right-drag   Camera     Scroll   Zoom"
+	hint_line(warning if warning_time > 0 and not (stage == 3 and holding) else help)
+	if stage != 2 and not (stage == 3 and holding):
 		draw_grip(kitchen_grip_state(), item().position + Vector3.UP * (0.0 if stage == 1 else .1))
 		var point = goal() if holding else item().position+Vector3.UP*.17
 		var p = cam.unproject_position(point)
@@ -1018,9 +1185,36 @@ func run_checks():
 	play(3.1,false,false)
 	assert(stage==3)
 	click_at(room.pot.position)
+	var mouse = preload("res://story/replay.gd").new()
+	click_at(goal() + Vector3.UP * .1, true, .7)
+	assert(stage == 3 and fill == 0.0 and not stream.visible)
+	mouse.tilt_button(self, true)
+	mouse.drag_pot(self, 90)
+	play(.24, true, false)
+	assert(fill > 0.0 and fill < FULL_MUG and stream.visible)
+	var partial = fill
+	mouse.drag_pot(self, -90)
+	play(.25, true, false)
+	assert(fill == partial and not stream.visible)
+	mouse.tilt_button(self, false)
+	click_at(Vector3(.18, 1.54, .31), true, .7)
+	mouse.tilt_button(self, true)
+	mouse.drag_pot(self, 95)
+	play(.25, true, false)
+	assert(fill == partial and stream.visible and missing_mug and spills == 1)
+	mouse.tilt_button(self, false)
+	play(.3, true, false)
+	assert(not stream.visible and room.pot.rotation.z == 0.0)
+	click_at(goal() + Vector3.UP * .1, true, .7)
+	mouse.tilt_button(self, true)
+	mouse.drag_pot(self, 110)
 	for i in 16:
-		click_at(goal()+Vector3.UP*.1,true,.1)
-	assert(stage==4)
+		play(.1, true, false)
+	assert(fill == FULL_MUG and stage == 3 and not stream.visible)
+	mouse.tilt_button(self, false)
+	play(.01, true, false)
+	assert(stage == 4 and not holding)
+	print("PASS: manual pour, pause, miss, resume and full mug")
 	click_at(room.mug.position,false)
 	actor.active_arm = 0
 	click_at(room.mug.position)
@@ -1132,7 +1326,7 @@ func run_checks():
 	_input(drag)
 	var mug_position: Vector3 = room.mug.position
 	var mug_yaw: float = room.mug.rotation.y
-	cursor = orientation_pointer
+	cursor = aim_pointer
 	play(.016, true, false)
 	assert(orienting_prop and room.mug.position.is_equal_approx(mug_position))
 	assert(is_equal_approx(angle_difference(mug_yaw, room.mug.rotation.y), .48))
@@ -1140,6 +1334,39 @@ func run_checks():
 	_input(right_button)
 	assert(not orienting_prop and mug_control == MugControl.HANDOFF)
 	print("PASS: right-drag rotation with stationary mug and smooth handoff")
+	holding = false
+	var original_hand: int = actor.active_arm
+	right_button.pressed = true
+	_input(right_button)
+	drag.relative = Vector2(75, 40)
+	_input(drag)
+	right_button.pressed = false
+	_input(right_button)
+	assert(manual_view and camera_button == 0 and actor.active_arm == original_hand)
+	var wheel = InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	_input(wheel)
+	assert(zoom < 0.0)
+	key.physical_keycode = KEY_C
+	_input(key)
+	assert(not manual_view and zoom == 0.0)
+	var click = InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = cam.unproject_position(room.mug.position)
+	click.pressed = true
+	_input(click)
+	click.pressed = false
+	_input(click)
+	assert(latched_grip and aim_pointer == click.position)
+	holding = true
+	click.pressed = true
+	_input(click)
+	assert(not latched_grip and drop_click)
+	click.pressed = false
+	_input(click)
+	assert(not drop_click)
+	print("PASS: camera drag, zoom, reset and click pickup/release")
 	print("PASS: clatter, coaster, lever, brew, pour, delivery, gaze penalty (%.1f vs %.1f), suspicion loss" % [away_susp, facing_susp])
 	get_tree().quit()
 

@@ -32,17 +32,7 @@ const LOAD_LINES = [
 	"Hiding the spare cable spools"
 ]
 
-const CONTROLS_LIST = [
-	["W A S D", "Walk around the room"],
-	["SHIFT", "Move slowly and carefully"],
-	["HOLD CLICK / E", "Grab and drag objects"],
-	["Q / RIGHT CLICK", "Switch active SpiRob arm"],
-	["SCROLL / R / F", "Raise or lower hand"],
-	["SPACE", "Tuck arms and act normal"],
-	["TAB", "Put hat and coat back on"],
-	["T", "Step mode (drag feet manually)"],
-	["ESC / M", "Pause menu  /  Toggle sound"]
-]
+const CONTROLS = preload("res://story/controls.gd")
 
 @onready var room = $Room
 @onready var actor = $Arthur
@@ -299,7 +289,7 @@ func row(i) -> Rect2:
 		if i == 5:
 			return Rect2(44, 598, 200, 50)
 		return Rect2(44, 134 + i * 86, 488, 76)
-	return Rect2(44, 606, 200, 50)
+	return CONTROLS.BACK
 
 func _input(e):
 	if loading or instant_start:
@@ -369,15 +359,6 @@ func draw_chevron(center: Vector2, sz: float, col: Color, dir: float = 1.0):
 	])
 	draw_colored_polygon(pts, col)
 
-func draw_keycap(x: float, y: float, text: String) -> float:
-	var tw := TYPE.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-	var w := maxf(40.0, tw + 22.0)
-	draw_rect(Rect2(x, y + 3, w, 30), Color("07111e"))
-	draw_rect(Rect2(x, y, w, 30), PAPER)
-	draw_rect(Rect2(x + 2, y + 2, w - 4, 24), Color("fff7e3"))
-	draw_string(TYPE, Vector2(x + (w - tw) * 0.5, y + 21), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, NAVY)
-	return w
-
 func total_stars() -> int:
 	var n := 0
 	for i in 5:
@@ -385,6 +366,9 @@ func total_stars() -> int:
 	return n
 
 func _draw():
+	if page == 2:
+		CONTROLS.draw(self)
+		return
 	# Soft cinematic edge vignette so the right 3D kitchen pops cleanly
 	draw_rect(Rect2(0, 668, 1152, 52), Color(0.03, 0.07, 0.13, 0.58))
 
@@ -413,10 +397,8 @@ func _draw():
 
 	if page == 0:
 		_draw_title_page()
-	elif page == 1:
-		_draw_chapters_page()
 	else:
-		_draw_controls_page()
+		_draw_chapters_page()
 
 	# Bottom subtle hint bar
 	if page == 0:
@@ -503,16 +485,6 @@ func _draw_chapters_page():
 			draw_star(Vector2(x + w - 82 + s * 24, y + 32), 9.5, 4.3, sc)
 
 	_draw_back_button(row(5), index == 5)
-
-func _draw_controls_page():
-	label_shadow(44, 86, "CONTROLS", 62, HEAD, PAPER, POPPY, 4, 4)
-	for i in CONTROLS_LIST.size():
-		var y := 124.0 + i * 50.0
-		draw_rect(Rect2(44, y - 4, 492, 42), Color(1.0, 1.0, 1.0, 0.045 if i % 2 == 0 else 0.02))
-		var kw := draw_keycap(54, y + 2, CONTROLS_LIST[i][0])
-		label(maxf(218.0, 68.0 + kw), y + 23, CONTROLS_LIST[i][1], 21, TYPE, PAPER)
-
-	_draw_back_button(row(0), true)
 
 func _draw_back_button(r: Rect2, is_sel: bool):
 	var x := r.position.x + (6.0 * hover_anim if is_sel else 0.0)
