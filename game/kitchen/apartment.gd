@@ -50,7 +50,9 @@ func _ready():
 	details()
 	tray=Vector3(2.213,.932,1.731)
 	pad=Vector3(-.469,.976,.314)
-	fixed(Vector3(0,-.088,2.2),Vector3(10,.14,11),"624b44")
+	box(0,-.088,2.2,10,.14,11,"624b44")
+	# The tiles sit on top of the subfloor.
+	F.collider(walls, Vector3(0,-.07,2.2), Vector3(10,.14,11))
 	for i in 16:
 		for j in 17:
 			var x=(i-7.5)*.574
@@ -254,6 +256,8 @@ func update(g,dt):
 	for eye in pupil:eye.scale.y=.013 if fmod(t,4.36)<.109 else .081
 	if not g.started:return
 	for body in physics:
+		if body.freeze or body == g.pickups.hovered or g.hand_speed[g.actor.active_arm].length() < .65:
+			continue
 		if body.position.distance_to(g.arms_target[g.actor.active_arm])<.169 and body.linear_velocity.length()<.27:
 			body.apply_central_impulse(Vector3(.063,.102,.14))
 			if g.alarm<=0:g.noise()

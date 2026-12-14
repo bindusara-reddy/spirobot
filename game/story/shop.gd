@@ -173,6 +173,7 @@ func update(g,dt):
 				p.z=area.end.y if d.y>0 else area.position.y
 	g.actor.position=p
 	for part in props+[cart]:
+		if part.freeze: continue
 		var v=part.position-p
 		v.y=0
 		if v.length()<(.72 if part==cart else .39):

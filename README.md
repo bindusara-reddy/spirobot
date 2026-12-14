@@ -20,6 +20,8 @@ Open [`game/project.godot`](game/project.godot) in Godot 4.7+ (or double-click `
 
 **Walk** with WASD or the arrow keys. Move the mouse to aim, then left-click to pick up or put down an object. You can also hold and drag. Hold the button for fixed controls like the coffee lever.
 
+A green ring means you can reach the object. Try the spice tins next to the mug or the loose fruit in Express Lane. Chore items picked up out of order return to their spots on release. Click a fallen hat nearby to put it back on.
+
 **Camera** — Right-drag when empty-handed, or middle-drag at any time. Scroll to zoom. Press C to reset a custom view or toggle the wide view.
 
 **Held objects** — Right-drag sideways to turn, scroll to change height. In Morning Coffee, click the pot and aim at the mug. Right-drag down to pour. A steeper tilt pours faster. Drag up or release the right button to stop. At 100%, tip back or release the right button to set the pot down.

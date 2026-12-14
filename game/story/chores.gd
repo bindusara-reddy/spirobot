@@ -103,7 +103,7 @@ func play(dt,down,tuck):
 		g.actor.drop("hat")
 		g.noise()
 		g.notice("Biscuit!  Press Tab to retrieve your hat.")
-	var g_info: Dictionary = g.gaze_risk(focus(), g.holding or (down and not tuck), tuck)
+	var g_info: Dictionary = g.gaze_risk(g.target if g.pickups.held else focus(), g.holding or (down and not tuck), tuck)
 	var danger = (8. if not g.actor.worn.hat else 0.)+(6. if g.holding else 0.)+(9. if not g.actor.worn.coat else 0.)+float(g_info["watched_risk"])
 	var delta_s := -4.0
 	if g.watched and danger > 0.0:
@@ -115,6 +115,10 @@ func play(dt,down,tuck):
 	if g.suspicion>=100:
 		g.lost=true
 		return
+	var grab_edge = down and not was_held and not tuck
+	was_held = down
+	if g.pickups.handle(g, dt, down, grab_edge):
+		return
 	var origin=g.actor.arms[g.actor.active_arm].global_position
 	var cursor=g.cursor
 	var ray=g.cam.project_ray_origin(cursor)
@@ -123,8 +127,9 @@ func play(dt,down,tuck):
 	world.y+=g.offset_y
 	var obj=key()
 	var node=place.pieces.get(obj)
-	g.target = g.pointer_target(origin, focus(), 1.02) if not tuck else origin + Vector3(0,-.31,.26)
-	if down and not was_held and not tuck:
+	var aim_point = g.pickups.center(g, g.pickups.hovered) if g.pickups.hovered else focus()
+	g.target = g.pointer_target(origin, aim_point, 1.02) if not tuck else origin + Vector3(0,-.31,.26)
+	if grab_edge:
 		var grip: int = 2 if obj == "wave" else g.grip_state(focus(), 63.0, focus(), 1.42)
 		if grip == 2:
 			if obj != "wave":
@@ -140,7 +145,6 @@ func play(dt,down,tuck):
 				progress=0
 		elif grip == 1:
 			g.notice("Step closer or swap hands with Q.")
-	was_held=down
 	g.actor.grasp_intent=float(g.holding)
 	if not g.holding:
 		g.actor.reach_target=g.target
@@ -291,6 +295,8 @@ func can_turn_held_prop() -> bool:
 
 func draw():
 	g.mission(CHAPTERS[chapter],GOALS[chapter][index],"Watching!" if g.watched else "Distracted")
+	if g.pickups.draw(g):
+		return
 	var p=g.cam.unproject_position(focus())
 	var dest=g.cam.unproject_position(drop_zone())
 	if key()=="hand" and g.holding:

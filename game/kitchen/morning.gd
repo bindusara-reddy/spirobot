@@ -19,6 +19,7 @@ var fill := 0.0
 var pot_tilt := 0.0
 var missing_mug := false
 var holding := false
+var pickups = preload("res://kitchen/pickups.gd").new()
 var grabbed_y := 0.0
 var offset_y := 0.0
 var warning := ""
@@ -120,6 +121,7 @@ func _ready():
 			actor.active_arm=0
 			cam.fov=57
 		if chapter==3: actor.position.x=-2.02
+	pickups.setup(self)
 	if FileAccess.file_exists("res://ai/policy_a_weights.json"):
 		policy = load("res://ai/policy_a.gd").new()
 		add_child(policy)
@@ -209,11 +211,14 @@ func sleeve(i, end):
 		if holding and reach and not coiling:
 			# Keep the hinge line on the moving handle even during a fast swing.
 			var anchor=target
-			if not chapter and stage in [0,3,4]:
+			if not pickups.held and not chapter and stage in [0,3,4]:
 				anchor=item().to_global(Vector3(.151 if stage==3 else .131,.11,.022))
 			var joint=clampf((t-.79)/.21,0.,1.)
 			var bend=joint*4.4*grip
 			var hook=anchor+Vector3(-.052*cos(bend),.049*sin(bend),.038*cos(bend))
+			if pickups.held:
+				var radius: float = pickups.sizes[pickups.held]
+				hook = anchor + Vector3(-cos(bend), .14 * sin(bend), sin(bend)) * radius
 			var guide=origin.lerp(hook,minf(1.,t/.79))+Vector3(.128*sign_x,-.144,.219)*sin(PI*minf(1.,t/.79))
 			p=guide+(p-guide).limit_length(.128)*(1.-smoothstep(.28,.79,t))
 		spine.append(p)
@@ -342,7 +347,7 @@ func _input(e):
 		pointer_engaged = not ankle_mode
 		if orienting_prop:
 			prop_turn_delta += e.relative.x
-			if not chapter and stage == 3:
+			if not chapter and stage == 3 and not pickups.held:
 				pot_tilt = clampf(pot_tilt + e.relative.y * .012, 0.0, MAX_TILT)
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode==KEY_T:
@@ -362,7 +367,7 @@ func _input(e):
 		if e.keycode in [KEY_BACKSPACE,KEY_F5]:
 			change(chapter)
 		if e.keycode == KEY_TAB:
-			if not actor.worn.hat and actor.wardrobe.hat.global_position.distance_to(actor.global_position)>2:
+			if not actor.worn.hat and not actor.can_equip("hat"):
 				notice("Walk back to your hat, then press Tab")
 			actor.equip("hat")
 			actor.equip("coat")
@@ -397,7 +402,7 @@ func _input(e):
 			drop_click = latched_grip and holding
 			if drop_click:
 				latched_grip = false
-			elif can_carry():
+			elif can_carry() or pickups.find_prop(self, e.position):
 				left_grab_time = Time.get_ticks_msec()
 				left_grab_pos = e.position
 		else:
@@ -422,7 +427,7 @@ func _input(e):
 		elif orienting_prop:
 			orienting_prop = false
 			pot_tilt = 0.0
-			if not chapter and holding and stage in [0, 4]:
+			if not chapter and holding and not pickups.held and stage in [0, 4]:
 				carry_position = room.mug.position
 				mug_control = MugControl.HANDOFF
 		return
@@ -435,6 +440,8 @@ func _input(e):
 			offset_y = clampf(offset_y + direction * .08, -.2, .55)
 
 func can_carry() -> bool:
+	if pickups.held:
+		return true
 	return chores.can_turn_held_prop() if chapter else stage in [0, 3, 4]
 
 func item():
@@ -670,13 +677,16 @@ func play(dt,pressed,tuck):
 			stage = 3
 			room.coffee.show()
 			stream.hide()
+	var grab_edge = pressed and not previous_grip
+	previous_grip = pressed
+	if pickups.handle(self, dt, pressed, grab_edge and not tuck):
+		update_suspicion(dt, pressed, tuck)
+		return
 	if holding and not pressed:
 		release()
 	if stage==5:
 		actor.grasp_intent = 0
 		return
-	var grab_edge = pressed and not previous_grip
-	previous_grip = pressed
 	if grab_edge and not holding and stage != 2 and not tuck:
 		var grip = kitchen_grip_state()
 		if grip == 2:
@@ -692,7 +702,8 @@ func play(dt,pressed,tuck):
 			notice("Move closer with WASD or swap arms with Q")
 	target = origin+Vector3(0,-.38,.28)
 	if not tuck:
-		target = pointer_target(origin, item().position + Vector3.UP * (.08 if stage != 1 else 0.0), .98)
+		var focus = pickups.center(self, pickups.hovered) if pickups.hovered else item().position + Vector3.UP * (.08 if stage != 1 else 0.0)
+		target = pointer_target(origin, focus, .98)
 	if holding:
 		if stage==1:
 			# Measure the pull against the lever so camera motion cannot move it.
@@ -764,8 +775,11 @@ func play(dt,pressed,tuck):
 				pour_coffee(dt)
 	actor.reach_target = target
 	actor.grasp_intent = float(holding)
+	update_suspicion(dt, pressed, tuck)
+
+func update_suspicion(dt, pressed, tuck):
 	gaze_cd = maxf(0.0, gaze_cd - dt)
-	var g_info := gaze_risk(item().position if holding else target, holding or (pressed and not tuck), tuck)
+	var g_info := gaze_risk(item().position if holding and not pickups.held else target, holding or (pressed and not tuck), tuck)
 	var risk = 0.0
 	if not actor.worn.hat: risk += 8
 	if holding: risk += 12
@@ -857,7 +871,10 @@ func _physics_process(dt):
 		return
 	cursor = aim_pointer
 	var sample=replay.sample(self,dt) if replay else []
+	pickups.hovered = pickups.find_prop(self, cursor)
 	var focus = chores.focus() if chapter else item().position
+	if pickups.held or pickups.hovered:
+		focus = pickups.center(self, pickups.held if pickups.held else pickups.hovered)
 	var input_direction = Vector2(
 		movement_key(KEY_D, KEY_RIGHT) - movement_key(KEY_A, KEY_LEFT),
 		movement_key(KEY_S, KEY_DOWN) - movement_key(KEY_W, KEY_UP)
@@ -880,7 +897,10 @@ func _physics_process(dt):
 	if walk or pressed: started = true
 	var precision_walk = Input.is_key_pressed(KEY_SHIFT) or tuck
 	actor.walking = walk * (.34 if precision_walk else 1.)
-	var concentrating = not chapter and mug_control == MugControl.AIM and (holding or pressed and kitchen_grip_state() == 2) and not tuck
+	var concentrating = pickups.held != null or (pressed and pickups.hovered != null)
+	if not chapter and not pickups.held and not pickups.hovered:
+		concentrating = mug_control == MugControl.AIM and (holding or pressed and kitchen_grip_state() == 2)
+	concentrating = concentrating and not tuck
 	acting.update(dt,cam,cursor if started or pointer_engaged else cam.unproject_position(focus),focus,watched,concentrating)
 	if not chapter:
 		room.update(self,dt)
@@ -947,7 +967,9 @@ func frame_view(dt):
 	var focus: Vector3 = chores.focus() if chapter else item().position
 	if not chapter:
 		height = 2.14
-	if holding and not chapter and stage != 1:
+	if pickups.held:
+		focus = player + Vector3.UP
+	elif holding and not chapter and stage != 1:
 		focus = goal()
 	elif holding and chapter:
 		focus = chores.drop_zone()
@@ -1120,6 +1142,8 @@ func _draw():
 		return
 	var look = "Watching!" if watched else ("Heads up!" if fmod(clock,9.5)>5 else "Distracted")
 	mission("Morning Coffee",TASKS[stage],look)
+	if pickups.draw(self):
+		return
 	if stage == 0 or (stage == 4 and holding):
 		var dock = cam.unproject_position(goal() + Vector3.UP * .023)
 		var can_release = holding and mug_on_destination()

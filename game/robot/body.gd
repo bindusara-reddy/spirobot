@@ -13,7 +13,7 @@ var mounts = {}
 var wardrobe = {}
 var walking := Vector2.ZERO
 
-func garment(id,p,s):
+func garment(id, p):
 	var g = RigidBody3D.new()
 	g.freeze = true
 	g.name = id
@@ -21,7 +21,6 @@ func garment(id,p,s):
 	add_child(g)
 	g.collision_layer = 0
 	g.collision_mask = 0
-	F.collider(g,Vector3.ZERO,s)
 	wardrobe[id] = g
 	mounts[id] = p
 	worn[id] = true
@@ -40,9 +39,12 @@ func drop(id):
 	g.linear_velocity = velocity + Vector3(0.6,1,0.45)
 	g.angular_velocity = Vector3(2,1,3)
 
+func can_equip(id) -> bool:
+	return not worn[id] and wardrobe[id].global_position.distance_to(global_position) <= 2.0
+
 func equip(id):
 	var g = wardrobe[id]
-	if worn[id] or g.global_position.distance_to(global_position)>2:
+	if not can_equip(id):
 		return
 	g.freeze = true
 	g.collision_layer = 0
@@ -69,7 +71,8 @@ func _ready():
 		F.make(self,Vector3((slot-1)*.039,1.419,.244),Vector3(.016,.054,.016),"061a27")
 	for x in [-1,1]:
 		F.oval(self,Vector3(.18*x,1.428,.183),Vector3(.027,.027,.027),"e9be7a")
-	var coat = garment("coat",Vector3(0,.99,0),Vector3(.55,.79,.44))
+	var coat = garment("coat", Vector3(0,.99,0))
+	F.collider(coat, Vector3.ZERO, Vector3(.55,.79,.44))
 	F.turned(coat,Vector3.ZERO,[[0,-.41],[.4,-.41],[.423,-.38],[.29,-.17],[.306,.09],[.394,.27],[.32,.34],[.19,.397],[0,.4]],"273553",.78)
 	F.turned(coat,Vector3.ZERO,[[.375,-.41],[.418,-.4],[.414,-.37]],"162b47",.78)
 	F.oval(coat,Vector3(0,.25,.226),Vector3(.3,.34,.125),"fff5d7")
@@ -83,13 +86,20 @@ func _ready():
 			F.oval(coat,Vector3(.072*side,.02-.133*h,.245+h*h*.011),Vector3(.042,.042,.032),"ffba45")
 		F.make(coat,Vector3(.23*side,-.219,.213),Vector3(.139,.052,.035),"547598").rotation.z = .18*side
 	F.oval(coat,Vector3(0,.335,.325),Vector3(.079,.076,.066),"881a38")
-	var hat = garment("hat",Vector3(0,1.78,0),Vector3(.53,.16,.53))
+	var hat = garment("hat", Vector3(0,1.78,0))
+	hat.angular_damp = 1.6
+	hat.linear_damp = .4
 	hat.rotation.z = -.125
-	F.turned(hat,Vector3.ZERO,[[0,-.02],[.316,-.02],[.385,.003],[.382,.024],[.249,.02],[.191,.231],[.17,.25],[.125,.181],[0,.159]],"813b24",.93)
+	var fedora = F.turned(hat,Vector3.ZERO,[[0,-.02],[.316,-.02],[.385,.003],[.382,.024],[.249,.02],[.191,.231],[.17,.25],[.125,.181],[0,.159]],"813b24",.93)
+	# The hat pivots at the brim. Use the mesh so the crown supports an upside-down landing.
+	var hat_collision = CollisionShape3D.new()
+	hat_collision.shape = fedora.mesh.create_convex_shape()
+	hat.add_child(hat_collision)
 	F.make(hat,Vector3.UP*.061,Vector3(.476,.082,.473),"342333","tube")
 	for f in 4:
 		F.oval(hat,Vector3(.223+.018*f,.126+.035*f,.111),Vector3(.036,.142,.017),"ffae29").rotation.z=-.32-.178*f
-	var specs = garment("glasses",Vector3(0,1.57,.271),Vector3(.4,.16,.04))
+	var specs = garment("glasses", Vector3(0,1.57,.271))
+	F.collider(specs, Vector3.ZERO, Vector3(.4,.16,.04))
 	for side in [-1,1]:
 		F.make(specs,Vector3(.129*side,0,0),Vector3(.143,.116,0),"ffbe4f","ring")
 	F.make(specs,Vector3.ZERO,Vector3(.06,.022,.02),"20161f")

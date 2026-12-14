@@ -27,5 +27,20 @@ func check():
 	assert(b.arms[0].get_shoulder_angles().y > .2)
 	assert(b.arms[0].get_state().tip.z > .02)
 	assert(b.position.x>0)
-	print("PASS: 132 links, movement, observations and hat")
+	# Land crown-first. A brim-centered box lets most of the hat sink through the floor.
+	var ground := StaticBody3D.new()
+	root.add_child(ground)
+	SpiRobBody.F.collider(ground, Vector3(0, -.05, 0), Vector3(12, .1, 12))
+	b.drop("hat")
+	var hat: RigidBody3D = b.wardrobe.hat
+	hat.global_transform = Transform3D(Basis(Vector3.RIGHT, PI), b.position + Vector3.UP * .65)
+	hat.linear_velocity = Vector3.ZERO
+	hat.angular_velocity = Vector3.ZERO
+	for i in 150:
+		await physics_frame
+	assert(hat.global_basis.y.y < -.95)
+	assert(hat.to_global(Vector3.UP * .25).y >= -.015 and hat.global_position.y < .29)
+	b.equip("hat")
+	assert(b.worn.hat)
+	print("PASS: 132 links, movement, observations and upside-down hat landing")
 	quit()
